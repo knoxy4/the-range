@@ -2,13 +2,13 @@
 
 # The Range
 
-**A two-player long-range shooting toy for Unreal Engine 5.8.**
+**A two-player sniper and spotter long-range shooting simulator for Unreal Engine 5 (5.8).**
 One rifle, one spotting scope, one hide on a ridge, and steel 1000 to 1800 m down a desert valley.
 
 ![Unreal Engine 5.8](https://img.shields.io/badge/Unreal_Engine-5.8-0e1128?logo=unrealengine)
 ![C++](https://img.shields.io/badge/C%2B%2B-code--built_world-00599C?logo=cplusplus)
 ![Players](https://img.shields.io/badge/players-2_(or_solo)-c8a85a)
-![Licence](https://img.shields.io/badge/licence-MIT_%2B_credited_assets-555)
+![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0_%2B_credited_assets-555)
 
 ![Key art: a sniper and a spotter in a rock hide above a desert valley, a mud-brick compound far below](docs/img/key-art.jpg)
 <sub>Key art (it also hangs on the loadout screen's Intel tab). Not an in-engine frame: for those, see [Screenshots](#screenshots).</sub>
@@ -23,7 +23,7 @@ Two players sit side by side in a hide 200 m above a valley floor. **The spotter
 
 Nothing here is hitscan. Every round is flown step by step through drag, gravity, wind and spin drift, and it lands where the physics puts it, one and a half to three and a half seconds after the trigger break. The sound of whatever it hit comes back to the hide at the speed of sound.
 
-It's a toy and a testbed, not a finished game. The interesting parts are the solver, the two-seat loop and a world that's built entirely from code.
+It's a toy and a testbed, not a finished game. The interesting parts are the exterior ballistics solver, the two-seat sniper/spotter loop and a world that's built entirely from code.
 
 ## How a shot goes
 
@@ -211,4 +211,4 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 
 ## Credits and licence
 
-Code and original content: MIT (`LICENSE`). Third-party content keeps its own licence (`CREDITS.md`): the Model 700 carbine mesh is by Stein Games (CC BY 4.0), the anatomy is Z-Anatomy / BodyParts3D (CC BY-SA 4.0, `Content/Overwatch/Anatomy`), and the fonts are Bebas Neue and IBM Plex (OFL 1.1). Packs you add from `FETCH_ASSETS.md` stay under their own terms and out of the repo.
+Code and original content: Apache License 2.0 (`LICENSE`, `NOTICE`). Third-party content keeps its own licence and is not covered by Apache 2.0 (`CREDITS.md`): the Model 700 carbine mesh is by Stein Games (CC BY 4.0), the anatomy is Z-Anatomy / BodyParts3D (CC BY-SA 4.0, `Content/Overwatch/Anatomy`), and the fonts are Bebas Neue and IBM Plex (OFL 1.1). Packs you add from `FETCH_ASSETS.md` stay under their own terms and out of the repo.
