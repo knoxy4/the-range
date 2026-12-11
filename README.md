@@ -11,7 +11,7 @@ The spotter has the wide glass, the rangefinder and the wind. The sniper has the
 - **Loadout:** a loadout screen with a 3D studio, ammo, optics, muzzle devices and a ballistics tab.
 - **World:** everything is code-built at runtime. There is no level asset. The valley, the materials and the lighting all come from code.
 
-Status: a toy and a testbed, not a finished game. Known gaps include: target bodies don't replicate to the joining client yet, and there's no audio unless you supply clips (see `FETCH_ASSETS.md`).
+Status: a toy and a testbed, not a finished game. Known gaps include: target bodies don't replicate to the joining client yet.
 
 ## Build and run
 
@@ -21,7 +21,7 @@ You need Unreal Engine 5.8 and Visual Studio 2022 with the C++ game workload. Yo
 2. Right-click `TheRange.uproject` and choose *Generate Visual Studio project files*. Then build `TheRangeEditor` (Development Editor, Win64), or just open the `.uproject` and let it compile.
 3. Run `solo.cmd` (rifle seat) or `solo.cmd 2` (spotter seat). For two players, one machine runs `host.cmd` and the other runs `join.cmd <host ip>`. If your engine isn't in the default path, set `UE` to it first.
 
-Out of the box you get the valley, the plates and the ballistics. The human targets need the UE mannequin, and the full look needs the free packs listed in `FETCH_ASSETS.md`.
+Out of the box you get the valley, the plates, the ballistics, human targets and weapon audio. With no UE mannequin in the project, the targets are a plain range dummy built from code (`ow.DummyBody`), and the shot, bolt, click and steel sounds are synthesized at startup (`roll.SynthSfx`). The mannequin, your own `.wav` clips and the free packs in `FETCH_ASSETS.md` replace them when present.
 
 ## Controls
 
