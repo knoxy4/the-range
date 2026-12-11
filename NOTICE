@@ -1,0 +1,20 @@
+The Range
+Copyright 2026 knoxy4
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+The Apache License covers the source code, tools, config and the original
+content made for this project. The third-party assets below are NOT covered by
+it. They are redistributed under their own licences, which still apply to them
+and to anything derived from them:
+
+- Content/Overwatch/Anatomy: derived from Z-Anatomy / BodyParts3D,
+  CC BY-SA 4.0. See Content/Overwatch/Anatomy/LICENSE.txt.
+- Content/Overwatch/Rifle/M700: "Model 700 Carbine" by Stein Games,
+  CC BY 4.0 (https://skfb.ly/pQsDJ). Modified (textures packed, scale and
+  orientation changed).
+- Content/Overwatch/UI/Fonts: Bebas Neue (Copyright 2010 Dharma Type) and
+  IBM Plex Mono (Copyright 2017 IBM Corp.), SIL Open Font License 1.1. See the
+  OFL-*.txt files in that folder.
+
+Full attribution: CREDITS.md.

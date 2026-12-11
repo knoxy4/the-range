@@ -1,0 +1,29 @@
+cff-version: 1.2.0
+message: "If you use The Range or its ballistics code, please cite it as below."
+type: software
+title: "The Range"
+abstract: >-
+  The Range is a two-player sniper and spotter long-range shooting simulator
+  built in Unreal Engine 5 (UE 5.8, C++). It has a point-mass G7 exterior
+  ballistics solver with drag, gravity, wind and spin drift, wind you read
+  from mirage and flags, a mil-reticle scope with 0.1 mil turrets, a spotting
+  scope and laser rangefinder, a layered-anatomy wound model, and a world
+  built entirely from code at runtime.
+authors:
+  - alias: knoxy4
+repository-code: "https://github.com/knoxy4/the-range"
+url: "https://github.com/knoxy4/the-range"
+license: Apache-2.0
+keywords:
+  - Unreal Engine 5
+  - UE5
+  - C++
+  - game
+  - ballistics
+  - exterior ballistics
+  - sniper
+  - spotter
+  - long-range shooting
+  - shooting simulator
+  - multiplayer
+  - co-op

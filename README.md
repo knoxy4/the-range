@@ -50,4 +50,4 @@ Tunables are console variables under `ow.*` (plus `roll.*` for the kill-cam and 
 
 ## Licence
 
-Code and original content: MIT (`LICENSE`). Third-party content keeps its own licence (`CREDITS.md`), and `Content/Overwatch/Anatomy` is CC BY-SA 4.0.
+Code and original content: Apache License 2.0 (`LICENSE`, `NOTICE`). Third-party content keeps its own licence (`CREDITS.md`), and `Content/Overwatch/Anatomy` is CC BY-SA 4.0.

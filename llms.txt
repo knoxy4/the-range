@@ -1,0 +1,25 @@
+# The Range
+
+> The Range is an open-source, two-player sniper and spotter long-range shooting simulator for Unreal Engine 5 (UE 5.8, C++). One player runs the rifle, the other runs the spotting scope, rangefinder and wind call, against steel and targets 1000 to 1800 m down a desert valley. Every round is flown by a point-mass G7 exterior ballistics solver; nothing is hitscan. Licensed Apache 2.0 (code and original content); some bundled assets keep their own licences.
+
+It is a toy and a testbed, not a finished game. The world is built entirely from C++ at runtime: there is no level asset. Windows, DX12 GPU with hardware ray tracing (Lumen), Visual Studio 2022.
+
+## Docs
+
+- [README](https://github.com/knoxy4/the-range/blob/main/README.md): what it is, build and run, controls
+- [Credits and licences](https://github.com/knoxy4/the-range/blob/main/CREDITS.md): third-party assets and their licences
+- [Optional assets](https://github.com/knoxy4/the-range/blob/main/FETCH_ASSETS.md): free packs that add the full look; the game runs without them
+- [Licence](https://github.com/knoxy4/the-range/blob/main/LICENSE) and [NOTICE](https://github.com/knoxy4/the-range/blob/main/NOTICE)
+
+## Key source
+
+- [Exterior ballistics solver](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchBallistics.cpp): point-mass G7, drag, gravity, wind, spin drift, 2 ms step, dope card
+- [Player pawn, scope and spotter](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchPawn.cpp): mil reticle, turrets, breath hold, recoil, rangefinder
+- [Wound model](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchWound.cpp): energy ledger through layered anatomy, x-ray bullet-cam
+- [Game mode and networking](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchGame.cpp): two-seat sniper/spotter session, host and join
+- [Code-built world](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchScenery.cpp): valley, materials and lighting from code
+
+## Optional
+
+- [Loadout](https://github.com/knoxy4/the-range/blob/main/Source/TheRange/OverwatchLoadout.cpp): ammo, optics, muzzle devices, ballistics tab
+- [Asset tooling](https://github.com/knoxy4/the-range/tree/main/tools): Blender, art and anatomy pipelines for the bundled meshes and textures
