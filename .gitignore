@@ -8,6 +8,20 @@ DerivedDataCache/
 *.VC.db
 __pycache__/
 
+# compiler/linker byproducts, in case one lands outside the dirs above
+*.pdb
+*.ilk
+*.obj
+*.exp
+*.rsp
+*.sarif
+*.dep.json
+*.target
+*.modules
+*.dll
+*.exe
+*.log
+
 # Third-party content: not redistributable here. See FETCH_ASSETS.md.
 Content/Fab/
 Content/Megascans/
