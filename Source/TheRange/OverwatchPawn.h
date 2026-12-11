@@ -1,0 +1,230 @@
+#pragma once
+
+#include "CoreMinimal.h"
+#include "Engine/NetSerialization.h"
+#include "GameFramework/Pawn.h"
+#include "OverwatchGame.h"
+#include "OverwatchLoadout.h"
+#include "OverwatchPawn.generated.h"
+
+class UCameraComponent;
+class URollSfx;
+class UMaterialInstanceDynamic;
+class UMaterialInterface;
+class UStaticMesh;
+class UStaticMeshComponent;
+
+/** One flown round, as the server tells both clients about it. */
+USTRUCT()
+struct FOverwatchShotReport
+{
+	GENERATED_BODY()
+
+	UPROPERTY() FVector_NetQuantize Origin = FVector_NetQuantize(ForceInit);
+	UPROPERTY() FVector_NetQuantize Impact = FVector_NetQuantize(ForceInit);
+	UPROPERTY() FVector_NetQuantizeNormal Normal = FVector_NetQuantizeNormal(ForceInit);
+	UPROPERTY() float TimeOfFlight = 0.f;
+	UPROPERTY() float RangeM = 0.f;
+	UPROPERTY() float ImpactSpeed = 0.f;
+	UPROPERTY() int32 Plate = -1;        // which plate it hit, or -1 (dirt / nothing)
+	UPROPERTY() float OffY = 0.f;        // plate hit: cm right of centre
+	UPROPERTY() float OffZ = 0.f;        // plate hit: cm above centre
+	UPROPERTY() uint8 HitKind = 0;       // EOverwatchHitKind: what the round amounted to
+	UPROPERTY() FString Label;           // the pop: GONG, 2-LITER, HEADSHOT...
+	UPROPERTY() int32 Score = 0;         // points for the pop
+	UPROPERTY() bool bTarget = false;    // it was one of the zoo, so the target plays its own impact
+	UPROPERTY() TArray<FVector_NetQuantize> Path;
+	// the bullet-cam (OverwatchBulletCam.h): a killing round on a body, played on every machine
+	UPROPERTY() bool bCam = false;
+	UPROPERTY() TObjectPtr<AActor> CamOpp = nullptr;
+	UPROPERTY() FVector_NetQuantizeNormal Dir = FVector_NetQuantizeNormal(ForceInit);
+	UPROPERTY() float WoundCm = 30.f;
+	UPROPERTY() bool bExited = true;
+	UPROPERTY() TArray<int32> HitPieces;
+};
+
+/**
+ * A body in the hide: first person, fixed seat, a camera on a limited yaw/pitch, a box body and head the other player can see.
+ * Input is polled from the player controller (the repo's style: no input assets). Look state replicates so the partner's
+ * glass and barrel point where they are looking.
+ */
+UCLASS()
+class THERANGE_API AOverwatchPawn : public APawn
+{
+	GENERATED_BODY()
+
+public:
+	AOverwatchPawn();
+	virtual void BeginPlay() override;
+	virtual void Tick(float DeltaSeconds) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
+
+	EOverwatchRole GetSeat() const { return SeatRole; }
+	bool IsGlassed() const { return bGlass; }
+	/** How far the eye is off the glass's axis, in mils (sway + recoil): the HUD slides the tube's shadow by it. */
+	virtual FVector2D EyeOffsetMils() const { return Sway; }
+	float Magnification() const { return Mag; }
+	/** Horizontal field of view in degrees at the current magnification (a 1x view is ow.BaseFov wide). */
+	float CurrentFov() const;
+	/** Pixels per mil at the current magnification for a viewport W pixels wide. */
+	float PixelsPerMil(float ViewportW) const;
+	/** One line of device text for the HUD (dials, rangefinder); empty when nothing to show. */
+	virtual FString DeviceText() const { return FString(); }
+	/** Second line, the spotter's call under ow.Debug. */
+	FString LastCallText() const;
+
+protected:
+	/** Per-seat setup once the camera exists. */
+	virtual void SetupSeat() {}
+	/** Per-seat input, after the look has been applied this tick. */
+	virtual void TickSeat(float Dt, APlayerController* PC) {}
+	/** Magnification range for this seat's glass. */
+	virtual void MagRange(float& OutMin, float& OutMax) const { OutMin = 1.f; OutMax = 1.f; }
+	/** The kill-cam ran while scoped: stay off the glass until RMB is let go. */
+	bool bCamUnscoped = false;
+	/** While the kill-cam runs: swap ROLL's x-ray glass on the body for OVERWATCH's (the KotH glass rendered solid black in the valley's daylight). */
+	void TickKillCamXray();
+	/** ROLL's opps wear its toon paint, which renders black in the valley's daylight: repaint each one in plain lit paint of the same colours, once. */
+	void TickRepaintOpps();
+	TSet<TWeakObjectPtr<AActor>> Repainted;
+	float NextRepaint = 0.f;
+	/** Loadout: the breathing sway's scale for this seat (the rifle's support, optic and barrel). */
+	virtual float SwayScale() const { return 1.f; }
+
+	UStaticMeshComponent* MakeBox(const TCHAR* Name, USceneComponent* Parent, const FVector& Center, const FVector& Size, const FLinearColor& Color);
+	FVector EyeLocation() const;
+	FRotator LookRotation() const { return FRotator(Pitch, Yaw, 0.f); }
+
+	UFUNCTION(Server, Unreliable) void ServerLook(float InYaw, float InPitch, bool bInGlass, float InMag);
+
+	UPROPERTY() TObjectPtr<USceneComponent> Seat;
+	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
+	UPROPERTY() TObjectPtr<USceneComponent> Head;        // turns with the look; the partner's glass or barrel hangs here
+	UPROPERTY() TObjectPtr<UStaticMesh> CubeMesh;
+	UPROPERTY() TObjectPtr<UMaterialInterface> BaseMaterial;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> Parts;
+	UPROPERTY() TArray<TObjectPtr<UMaterialInstanceDynamic>> Paints;
+
+	EOverwatchRole SeatRole = EOverwatchRole::None;
+	float Yaw = 0.f, Pitch = 0.f;         // local look, degrees, relative to the seat's facing
+	float YawLimit = 25.f, PitchDown = -35.f, PitchUp = 12.f;
+	bool bGlass = false;                   // behind the glass (ADS / scope up)
+	float Mag = 1.f;
+	float GlassT = 0.f;                    // 0 naked eye .. 1 fully behind the glass
+	float SwayT = 0.f;
+	FVector2D Sway = FVector2D::ZeroVector; // mils
+	float BreathHold = 0.f;
+	float FocusCm = 0.f;                   // where the glass is focused (lags the centre of the view)
+	/** Scope optics on the local camera: rim fringe, vignette, focus depth of field (ow.ScopeCA, ow.ScopeFstop). */
+	void TickOptics(float Dt);
+
+	UPROPERTY(Replicated) float RepYaw = 0.f;
+	UPROPERTY(Replicated) float RepPitch = 0.f;
+	UPROPERTY(Replicated) bool bRepGlass = false;
+	UPROPERTY(Replicated) float RepMag = 1.f;
+	float NextLookSend = 0.f;
+};
+
+/**
+ * The rifle: a bolt gun in .338 Norma behind a 5-25x mil scope. RMB holds the scope up, the wheel changes magnification,
+ * arrows dial elevation (up/down) and windage (left/right) in 0.1 mil clicks (Shift = 1 mil), R cycles the bolt, Space holds the
+ * breath, LMB fires. The round is flown on the server by OverwatchBallistics and both clients get the report.
+ */
+UCLASS()
+class THERANGE_API AOverwatchSniperPawn : public AOverwatchPawn
+{
+	GENERATED_BODY()
+
+public:
+	AOverwatchSniperPawn();
+	virtual FString DeviceText() const override;
+	virtual FVector2D EyeOffsetMils() const override { return FVector2D(Sway.X + RecoilYaw, Sway.Y + RecoilPitch); }
+
+	/** Hit feedback the HUD draws for both seats: a pop at the target and the marker at the reticle. */
+	struct FPop { FString Text; int32 Score = 0; FVector At = FVector::ZeroVector; float Born = 0.f; uint8 Kind = 0; };
+	TArray<FPop> Pops;
+	float MarkerUntil = 0.f;
+	uint8 MarkerKind = 0;
+	TArray<FString> Feed;        // kill-feed lines, newest last
+	TArray<float> FeedBorn;
+	float ElevationMils() const { return ElevMils; }
+	float WindageMils() const { return WindMils; }
+	bool Chambered() const { return bChambered; }
+	int32 Rounds() const { return RoundsInMag; }
+
+protected:
+	virtual void SetupSeat() override;
+	virtual void TickSeat(float Dt, APlayerController* PC) override;
+	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = Kit.ScopeLo; OutMax = Kit.ScopeHi; }
+	virtual float SwayScale() const override { return Kit.SwayMul; }
+
+private:
+	/** Where the bore points: the line of sight raised by the dialled elevation and swung by the dialled windage, less the zero. */
+	FVector BoreDirection() const;
+	void Fire();
+	UFUNCTION(Server, Reliable) void ServerFire(FVector_NetQuantize100 Origin, FVector_NetQuantizeNormal Dir);
+	/** Loadout (OverwatchLoadout.h): the build this rifle flies. The owning client sends its record; the server rolls it up. */
+	UFUNCTION(Server, Reliable) void ServerLoadout(const FString& Record);
+	void ApplyKit(const OverwatchLoadout::FStats& In);
+	OverwatchLoadout::FStats Kit;
+	/** The rifle's look: the loadout screen's M700 and the parts picked there (Knox), rebuilt when the build changes. */
+	bool BuildRifleLook();
+	OverwatchLoadout::FLoadout LookLoadout;
+	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RifleLook;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> LookOptic;
+	FVector MuzzleLocal = FVector(103.f, 6.f, -8.f);   // rig space: where the blast and the kill-cam's muzzle are
+	uint32 KitRev = 0;
+	UFUNCTION(NetMulticast, Reliable) void MulticastShot(const FOverwatchShotReport& Report);
+	void PlayShot(const FOverwatchShotReport& Report);
+	void OnRoundLanded(FOverwatchShotReport Report);
+
+	float ElevMils = 0.f, WindMils = 0.f;
+	float ZeroMils = 0.f;                   // the 100 m zero, in mils above a flat bore
+	bool bChambered = true;
+	int32 RoundsInMag = 10;
+	float BoltBusyUntil = 0.f, BoltStarted = -10.f;
+	// Recoil: a damped spring on the sight picture (mils), underdamped so it overshoots back through the target, plus roll (deg),
+	// and the rig's own shove (cm back, cm up, deg pitch) on a stiffer spring.
+	float RecoilPitch = 0.f, RecoilYaw = 0.f, RecoilRoll = 0.f;
+	float RecoilPitchV = 0.f, RecoilYawV = 0.f, RecoilRollV = 0.f;
+	float RigBack = 0.f, RigUp = 0.f, RigPitch = 0.f, RigBackV = 0.f, RigUpV = 0.f, RigPitchV = 0.f;
+	UPROPERTY() TObjectPtr<USceneComponent> Rig;     // the rifle hangs here, under the head, so it can kick on its own
+	UPROPERTY() TObjectPtr<URollSfx> Sfx;
+	FString DopeCard;                       // elevation per range for this hide, shown under the dials
+	float LasedM = 0.f, LasedAngle = 0.f, LaseShownUntil = 0.f;   // the scope's rangefinder: last reading
+public:
+	float TurretShownUntil = 0.f;           // the HUD shows the turret caps large for a moment after a click
+private:
+	bool bPrevFire = false;
+	int32 AutoTestNext = 0;                 // ow.AutoTest: next plate to solve and shoot (server only)
+	float AutoTestAt = 0.f;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Barrel;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> BoltHandle;
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flash;
+	float FlashUntil = 0.f;
+	TArray<FTimerHandle> Landings;
+};
+
+/**
+ * The spotter: a 20-60x spotting scope and a laser rangefinder. RMB holds the scope up, the wheel changes magnification,
+ * LMB lases what the reticle is on and shows the line-of-sight distance for a few seconds. No rifle.
+ */
+UCLASS()
+class THERANGE_API AOverwatchSpotterPawn : public AOverwatchPawn
+{
+	GENERATED_BODY()
+
+public:
+	AOverwatchSpotterPawn();
+	virtual FString DeviceText() const override;
+
+protected:
+	virtual void SetupSeat() override;
+	virtual void TickSeat(float Dt, APlayerController* PC) override;
+	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = OverwatchLoadout::CurrentStats().GlassLo; OutMax = OverwatchLoadout::CurrentStats().GlassHi; }
+
+private:
+	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call);
+	float LasedM = 0.f, LasedAngleDeg = 0.f, LaseShownUntil = 0.f;
+	bool bPrevLase = false;
+};

@@ -1,0 +1,24 @@
+# build output
+Binaries/
+Intermediate/
+Saved/
+DerivedDataCache/
+.vs/
+*.sln
+*.VC.db
+__pycache__/
+
+# Third-party content: not redistributable here. See FETCH_ASSETS.md.
+Content/Fab/
+Content/Megascans/
+Content/MetaHumans/
+Content/Characters/
+Content/StarterContent/
+Content/FPS_Weapon_Bundle/
+Content/VehicleVarietyPack/
+Content/EssentialUISFX/
+Content/Roll/
+Content/Overwatch/Optics/
+Content/Overwatch/Ammo/
+Content/KotH/M_RollCloth.uasset
+Content/KotH/M_RollWoundSkin.uasset

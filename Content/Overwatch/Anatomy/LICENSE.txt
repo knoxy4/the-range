@@ -1,0 +1,10 @@
+The meshes in this folder (SM_OWA_*), anatomy.txt and fit_*.txt are derived from
+"Z-Anatomy - The libre 3D atlas of anatomy" (https://github.com/Z-Anatomy/Models-of-human-anatomy)
+by Gauthier Kervyn, Marcin Zielinski and Lluis Vinent (original model Kousaku Okubo), licensed under
+Creative Commons Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+Z-Anatomy derives from "BodyParts3D", The Database Center for Life Science, CC BY-SA 2.1 Japan
+(https://dbarchive.biosciencedbc.jp/en/bodyparts3d/download.html).
+
+Changes: about 110 structures extracted, joined, voxel-remeshed (brain, heart, lungs, bowel, cord,
+trachea), decimated, cut at the spine bones and refitted to game body bind poses
+(tools/overwatch_anatomy). These derived files are shared under CC BY-SA 4.0.
