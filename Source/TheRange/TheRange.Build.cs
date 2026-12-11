@@ -18,6 +18,8 @@ public class TheRange : ModuleRules
 		PrivateDependencyModuleNames.AddRange(new string[] { "NetCore" }); // [crew-hook] replication
 
 		PrivateDependencyModuleNames.AddRange(new string[] { "MeshDescription", "StaticMeshDescription", "PhysicsCore" });
+		// The range dummy (OverwatchDummy): a skinned body built from a mesh description when the mannequin is missing.
+		PrivateDependencyModuleNames.AddRange(new string[] { "SkeletalMeshDescription", "AnimationCore" });
 		PrivateDependencyModuleNames.AddRange(new string[] { "Slate", "SlateCore" });
 
 		// Range targets: MetaHuman groom components (HairStrands arrives as a dependency of the MetaHumanCharacter plugin).

@@ -17,6 +17,7 @@
 #include "TheRange.h"
 #include "EngineUtils.h"
 
+#include "OverwatchDummy.h"
 #include "RollGore.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SceneComponent.h"
@@ -109,11 +110,17 @@ void ARollOpp::Build(int32 Seed, UStaticMesh* Cube, UMaterialInterface* Material
 
 	// Base body: two mannequins, then stretched so nobody is the same height or build.
 	const bool bQuinn = Rand.FRand() < 0.35f;
-	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, bQuinn ? QuinnPath : MannyPath);
-	UPhysicsAsset* Phys = LoadObject<UPhysicsAsset>(nullptr, PhysPath);
+	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, bQuinn ? QuinnPath : MannyPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UPhysicsAsset* Phys = Body ? LoadObject<UPhysicsAsset>(nullptr, PhysPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 	if (!Body)
 	{
-		UE_LOG(LogTheRange, Error, TEXT("ROLL opp: no mannequin at %s"), MannyPath);
+		// No mannequin in this copy (it isn't shipped: FETCH_ASSETS.md). The code-built range dummy stands in, same bone names.
+		Body = OverwatchDummy::Body();
+		Phys = OverwatchDummy::Physics();
+	}
+	if (!Body)
+	{
+		UE_LOG(LogTheRange, Error, TEXT("ROLL opp: no mannequin at %s and no range dummy"), MannyPath);
 		return;
 	}
 	Mesh->SetSkeletalMesh(Body);

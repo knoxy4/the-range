@@ -12,6 +12,8 @@ The code, tools and original content are MIT (see `LICENSE`). Everything below k
 
 Everything else under `Content/` was made for this project: meshes from the Blender scripts in `tools/overwatch_blender`, textures and UI art from `tools/overwatch_art`, and the KotH materials from code.
 
+Built from code at runtime, no asset shipped: the range dummy target body (`Source/TheRange/OverwatchDummy.cpp`; its skeleton reuses the UE5 mannequin's bone names so it fits the same code, nothing of Epic's mesh or rig data is included) and the synthesized weapon sounds (`Source/TheRange/RollSynth.h`). Both MIT.
+
 ## Not shipped (see FETCH_ASSETS.md)
 
-Fab / Megascans scenery, MetaHuman bodies and outfits, the UE5 mannequin, FPS Weapon Bundle, Vehicle Variety Pack, Essential UI SFX, and the weapon sound clips. Their licences don't allow redistribution in a public repository, or weren't recorded. The game falls back to built-in blockout shapes when they are missing.
+Fab / Megascans scenery, MetaHuman bodies and outfits, the UE5 mannequin, FPS Weapon Bundle, Vehicle Variety Pack, Essential UI SFX, and recorded weapon sound clips. Their licences don't allow redistribution in a public repository, or weren't recorded. The game falls back to built-in blockout shapes, the range dummy and the synthesized sounds when they are missing.
