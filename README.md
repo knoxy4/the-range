@@ -11,7 +11,7 @@ One rifle, one spotting scope, one hide on a ridge, and steel 1000 to 1800 m dow
 ![Licence](https://img.shields.io/badge/licence-MIT_%2B_credited_assets-555)
 
 ![Key art: a sniper and a spotter in a rock hide above a desert valley, a mud-brick compound far below](docs/img/key-art.jpg)
-<sub>Key art (it also hangs on the loadout screen's Intel tab). Not an in-engine frame: see [Screenshots](#screenshots).</sub>
+<sub>Key art (it also hangs on the loadout screen's Intel tab). Not an in-engine frame: for those, see [Screenshots](#screenshots).</sub>
 
 </div>
 
@@ -124,15 +124,18 @@ The host needs the game port (UDP 7777 by default) reachable by the other player
 
 ## Screenshots
 
-> **Placeholder: in-game captures coming.** The images above are key art, UI art plates and Blender renders that ship in this repo. Real frames from the hide, the scope and the bullet-cam need a capture pass on a machine with the full content installed.
+These frames come from a fresh clone with **none of the optional packs** installed. This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
 
-<!-- Drop captures into docs/img/ and list them here, e.g.
-![Behind the scope at 1200 m](docs/img/shot-scope.jpg)
-![The spotter's glass](docs/img/shot-spotter.jpg)
-![The valley from the hide](docs/img/shot-valley.jpg)
-![Bullet-cam](docs/img/shot-bulletcam.jpg)
-![Loadout screen](docs/img/shot-loadout.jpg)
--->
+![Behind the 5-25x scope: mil reticle on a plate, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
+<sub>Behind the glass. Elevation dialed (E +23.5), the mil reticle on a far plate, the turret caps bottom right and the dope strip under the glass.</sub>
+
+![The valley from the hide: wadi, dirt track, terraced walls, the rifle on its bipod](docs/img/shot-valley.jpg)
+<sub>The valley from the rifle seat, with no HUD. The wadi runs down the left, the track down the middle and the walls are cut into terraces.</sub>
+
+![Loadout screen, Rifle Rig tab](docs/img/shot-loadout.jpg)
+<sub>The loadout screen: rifle slots with callouts, the spotter station, the part grid and live rifle stats.</sub>
+
+> Still to capture: the spotter's glass and the bullet-cam (that one needs the mannequin or MetaHuman bodies).
 
 To take clean ones yourself:
 
