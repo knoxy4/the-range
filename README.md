@@ -41,7 +41,7 @@ It's a toy and a testbed, not a finished game. The interesting parts are the sol
 - **The load is .338 Norma Magnum, 300 gr**, with G7 BC 0.40 and 820 m/s by default. Air density (1.05 kg/m³, a high valley) and the speed of sound are console variables.
 - **Wind** is rolled once per session: a mean of 1 to 7 m/s from a random direction, with gusts. It's applied in three zones along the shot (near, mid and far), so the wind at the hide is not the wind at the target.
 - **Spin drift and angle:** the stability factor drives the spin drift, and the 200 m drop from the hide means real cosine correction (about 11° down at 1000 m, 6° at 1800 m).
-- **Zeroed at 100 m.** The same solver feeds the dope card, the turrets and the **auto-test** (`ow.AutoTest 1`): the rifle solves and fires one round at each plate in turn, and the log lines are the validation table.
+- **Zeroed at 100 m.** The same solver feeds the dope card, the turrets and the **auto-test** (`ow.AutoTest 1`): the rifle solves and fires one round at each plate in turn, then one at the nearest visible body. The log lines are the validation table.
 
 <br clear="right">
 
@@ -124,7 +124,7 @@ The host needs the game port (UDP 7777 by default) reachable by the other player
 
 ## Screenshots
 
-These frames come from a fresh clone with **none of the optional packs** installed. This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
+These frames come from a fresh clone with **none of the optional packs** installed (the bullet-cam shot adds only the UE5 mannequin). This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
 
 ![Behind the 5-25x scope: mil reticle on a plate, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
 <sub>Behind the glass. Elevation dialed (E +23.5), the mil reticle on a far plate, the turret caps bottom right and the dope strip under the glass.</sub>
@@ -135,7 +135,10 @@ These frames come from a fresh clone with **none of the optional packs** install
 ![Loadout screen, Rifle Rig tab](docs/img/shot-loadout.jpg)
 <sub>The loadout screen: rifle slots with callouts, the spotter station, the part grid and live rifle stats.</sub>
 
-> Still to capture: the spotter's glass and the bullet-cam (that one needs the mannequin or MetaHuman bodies).
+![Bullet-cam: the body in x-ray glass, the round entering the ribcage](docs/img/shot-bulletcam.jpg)
+<sub>The bullet-cam on a 491 m chest shot, with the UE5 mannequin added locally. The body goes to x-ray glass and the round's track runs through the Z-Anatomy layers.</sub>
+
+> Still to capture: the spotter's glass.
 
 To take clean ones yourself:
 
@@ -195,7 +198,7 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 | `ow.Hour` | 14 | Local solar time, 5-19 |
 | `ow.Debug` | 0 | Shows the last round's numbers on both screens (for validation) |
 | `ow.Trace` | 0 | Draws the flown path (development builds) |
-| `ow.AutoTest` | 0 | Fires the validation table at every plate |
+| `ow.AutoTest` | 0 | Fires the validation table at every plate, then at the nearest body |
 
 ## Layout
 
