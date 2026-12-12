@@ -1,0 +1,333 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The Range: two-player sniper and spotter long-range shooting sim for Unreal Engine 5</title>
+<meta name="description" content="The Range is an open-source two-player sniper and spotter simulator for Unreal Engine 5.8 in C++. G7 point-mass ballistics, wind reading, mil reticle, spotting scope, x-ray bullet-cam, steel out to 1800 m. Apache 2.0.">
+<meta name="keywords" content="sniper simulator, long range shooting game, spotter, exterior ballistics, G7 ballistics, point mass solver, Unreal Engine 5, UE5 C++, mil reticle, wind reading, bullet cam, open source game, co-op shooter, ballistics simulator, .338 Norma Magnum">
+<meta name="author" content="knoxy4">
+<meta name="theme-color" content="#0b0a08">
+<link rel="canonical" href="https://knoxy4.github.io/the-range/">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="The Range">
+<meta property="og:title" content="The Range: sniper and spotter, 1800 m of desert wind">
+<meta property="og:description" content="Open-source two-player long-range shooting sim for UE5. Every round flown through G7 drag, gravity, wind and spin drift. Nothing is hitscan.">
+<meta property="og:url" content="https://knoxy4.github.io/the-range/">
+<meta property="og:image" content="https://knoxy4.github.io/the-range/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="A sniper and a spotter in a rock hide above a desert valley">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="The Range: sniper and spotter, 1800 m of desert wind">
+<meta name="twitter:description" content="Open-source two-player long-range shooting sim for UE5. G7 ballistics, wind reading, x-ray bullet-cam. Nothing is hitscan.">
+<meta name="twitter:image" content="https://knoxy4.github.io/the-range/og.jpg">
+
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "VideoGame",
+  "name": "The Range",
+  "url": "https://knoxy4.github.io/the-range/",
+  "description": "Open-source two-player sniper and spotter long-range shooting simulator for Unreal Engine 5.8, with a point-mass G7 exterior ballistics solver, wind reading, a mil reticle, a spotting scope and an x-ray bullet-cam.",
+  "genre": ["Simulation", "Shooter"],
+  "gamePlatform": "Windows",
+  "playMode": ["CoOp", "SinglePlayer"],
+  "numberOfPlayers": {"@type": "QuantitativeValue", "minValue": 1, "maxValue": 2},
+  "applicationCategory": "Game",
+  "operatingSystem": "Windows",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "image": "https://knoxy4.github.io/the-range/og.jpg",
+  "author": {"@type": "Person", "name": "knoxy4", "url": "https://github.com/knoxy4"},
+  "codeRepository": "https://github.com/knoxy4/the-range",
+  "programmingLanguage": "C++",
+  "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+}
+</script>
+
+<link rel="preload" href="fonts/BebasNeue-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<a class="skip" href="#main">Skip to content</a>
+
+<header class="nav" id="nav">
+  <a class="nav__brand" href="#top" aria-label="The Range, back to top">
+    <svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="16" cy="16" r="13" fill="none" stroke="currentColor" stroke-width="2"/><path d="M16 1v10M16 21v10M1 16h10M21 16h10" stroke="currentColor" stroke-width="2"/><circle cx="16" cy="16" r="1.6" fill="#ff6a1a"/></svg>
+    <span>THE RANGE</span>
+  </a>
+  <nav class="nav__links" aria-label="Sections">
+    <a href="#loop">The shot</a>
+    <a href="#solver">Solver</a>
+    <a href="#features">Features</a>
+    <a href="#gallery">Gallery</a>
+    <a href="#play">Play</a>
+  </nav>
+  <a class="btn btn--sm" href="https://github.com/knoxy4/the-range">
+    <svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
+    GitHub
+  </a>
+</header>
+
+<section class="hero" id="top">
+  <div class="hero__bg" id="heroBg" role="img" aria-label="Key art: a sniper and a spotter in a rock hide above a desert valley, a mud-brick compound far below"></div>
+  <div class="hero__scope" id="heroScope" aria-hidden="true">
+    <svg viewBox="0 0 200 200"><g stroke="#111" stroke-width=".6" fill="none"><path d="M0 100h200M100 0v200"/><g id="heroTicks"></g></g><circle cx="100" cy="100" r="1.4" fill="#ff6a1a"/></svg>
+    <span class="hero__scopeRead" id="scopeRead">RNG ----</span>
+  </div>
+  <div class="hero__shade"></div>
+
+  <div class="hero__content">
+    <p class="eyebrow"><span class="dot"></span> Open source · Unreal Engine 5.8 · C++ · Apache 2.0</p>
+    <h1 class="hero__title">THE<br>RANGE</h1>
+    <p class="hero__tag">Two players. One rifle. One spotting scope.<br>Steel <strong>1000 to 1800 m</strong> down a desert valley, and every round flown through the air for real.</p>
+    <div class="hero__cta">
+      <a class="btn btn--hot" href="https://github.com/knoxy4/the-range">Get the source</a>
+      <a class="btn btn--ghost" href="#solver">Fly a round &rarr;</a>
+    </div>
+  </div>
+
+  <div class="radio" aria-live="off">
+    <span class="radio__tag">NET</span>
+    <span class="radio__line" id="radioLine">SPOTTER: plate, 1213 m, minus 9 degrees.</span>
+  </div>
+</section>
+
+<main id="main">
+
+<section class="strip" aria-label="Key numbers">
+  <div class="strip__item"><b>0</b><span>hitscan. Ever.</span></div>
+  <div class="strip__item"><b>2 ms</b><span>integrator step</span></div>
+  <div class="strip__item"><b>1.5–3.5 s</b><span>time of flight</span></div>
+  <div class="strip__item"><b>0.1 mil</b><span>turret clicks</span></div>
+  <div class="strip__item"><b>0</b><span>level assets. The world is C++.</span></div>
+</section>
+
+<section class="section loop" id="loop">
+  <div class="section__head">
+    <p class="kicker">// how a shot goes</p>
+    <h2>Neither of you sees the other's screen.<br><em>So you talk.</em></h2>
+  </div>
+  <ol class="loop__steps">
+    <li class="loop__step reveal">
+      <span class="loop__n">01</span>
+      <h3>Lase</h3>
+      <p class="loop__call">"Plate, 1213 metres, minus nine."</p>
+      <p>The spotter puts the laser on the mark. Range and angle go straight onto the sniper's glass.</p>
+    </li>
+    <li class="loop__step reveal">
+      <span class="loop__n">02</span>
+      <h3>Dial</h3>
+      <p class="loop__call">"Up eleven point nine, hold one-six left."</p>
+      <p>The sniper dials elevation in 0.1 mil clicks off the dope card and holds the wind in the reticle.</p>
+    </li>
+    <li class="loop__step reveal">
+      <span class="loop__n">03</span>
+      <h3>Send</h3>
+      <p class="loop__call">"Send it."</p>
+      <p>Hold the breath, press. The recoil throws the sight picture 4.5 mils up. The sniper loses the target at the moment of impact.</p>
+    </li>
+    <li class="loop__step reveal">
+      <span class="loop__n">04</span>
+      <h3>Splash</h3>
+      <p class="loop__call">"Splash, low left. Come up two-tenths."</p>
+      <p>The spotter's picture never moved. They watch the trace, read the dust and call the correction. Go again.</p>
+    </li>
+  </ol>
+</section>
+
+<section class="section solver" id="solver">
+  <div class="section__head">
+    <p class="kicker">// live fire, in your browser</p>
+    <h2>The actual solver.<br><em>Not a lookup table.</em></h2>
+    <p class="lede">This is the game's G7 point-mass integrator, ported line for line from <code>OverwatchBallistics.cpp</code>: drag, gravity, crosswind and spin drift, stepped every 2 ms. From the hide it gives the same numbers as the in-game dope card, to the tenth of a mil.</p>
+  </div>
+
+  <div class="solver__grid">
+    <form class="panel solver__controls" id="solverForm" onsubmit="return false">
+      <div class="field">
+        <label for="inRange">Range <output id="outRange">1213 m</output></label>
+        <input type="range" id="inRange" min="100" max="1800" step="1" value="1213">
+        <div class="ticks"><span>100</span><span>1000</span><span>1500</span><span>1800</span></div>
+      </div>
+      <div class="field">
+        <label for="inWind">Crosswind <output id="outWind">3.4 m/s L→R</output></label>
+        <input type="range" id="inWind" min="-8" max="8" step="0.1" value="3.4">
+        <div class="ticks"><span>8 R→L</span><span>calm</span><span>8 L→R</span></div>
+      </div>
+      <div class="field">
+        <label for="inLoad">Load</label>
+        <select id="inLoad">
+          <option value="match" selected>.338 Match 300 gr · 820 m/s · G7 0.40</option>
+          <option value="vld">.338 Long Range 300 gr · 800 m/s · G7 0.44</option>
+          <option value="light">.338 Light 250 gr · 895 m/s · G7 0.34</option>
+          <option value="sub">.338 Subsonic 300 gr · 320 m/s · G7 0.40</option>
+        </select>
+      </div>
+      <div class="field field--row">
+        <label class="switch"><input type="checkbox" id="inHide" checked><span></span> Shoot from the hide (200 m up)</label>
+      </div>
+      <button type="button" class="btn btn--hot btn--block" id="fireBtn">SEND IT</button>
+      <p class="fine">Zeroed at 100 m. Air 1.05 kg/m³, sound 336 m/s, a high valley. Right-hand twist.</p>
+    </form>
+
+    <div class="panel solver__view">
+      <div class="solver__readout">
+        <div><span>DIAL</span><b id="rdElev">E +11.7</b><small id="rdClicks">117 clicks up</small></div>
+        <div><span>HOLD</span><b id="rdWind">2.0 L</b><small id="rdSpin">spin drift 0.26</small></div>
+        <div><span>FLIGHT</span><b id="rdTof">1.92 s</b><small id="rdSound">crack back in 3.6 s</small></div>
+        <div><span>IMPACT</span><b id="rdVel">477 m/s</b><small id="rdEnergy">2205 J</small></div>
+      </div>
+      <canvas id="trajCanvas" class="solver__canvas" aria-label="Trajectory side view"></canvas>
+      <div class="solver__lower">
+        <svg id="reticle" class="reticle" viewBox="-12 -12 24 24" aria-label="Mil reticle with the wind hold marked"></svg>
+        <div class="solver__log" id="shotLog" aria-live="polite">
+          <p class="muted">Press <b>SEND IT</b>. The round flies in real time.</p>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="section features" id="features">
+  <div class="section__head">
+    <p class="kicker">// what's in the box</p>
+    <h2>A toy and a testbed.<br><em>Built like it matters.</em></h2>
+  </div>
+
+  <article class="feat reveal">
+    <figure class="feat__media"><img src="img/shot-scope.jpg" alt="Behind the 5-25x scope: mil reticle on a far plate, turrets and the dope strip" loading="lazy" width="1920" height="1080"></figure>
+    <div class="feat__body">
+      <p class="feat__tag">01 · Exterior ballistics</p>
+      <h3>Every round is flown. None are drawn.</h3>
+      <p>Point-mass G7 in SI units. Each 2 ms step is a world trace, so a round can clip a rock or a berm on its way down. Wind is applied in three zones along the shot: the wind at the hide isn't the wind at the target.</p>
+      <ul class="feat__list">
+        <li>.338 Norma Magnum, 300 gr, G7 0.40 at 820 m/s</li>
+        <li>Spin drift from stability, cosine correction off a 200 m drop</li>
+        <li><code>ow.AutoTest 1</code> solves and fires at every plate: the log is the validation table</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="feat feat--flip reveal">
+    <figure class="feat__media"><img src="img/key-art.jpg" alt="Key art: the sniper on the rifle and the spotter on the spotting scope, side by side in the hide" loading="lazy" width="1376" height="768"></figure>
+    <div class="feat__body">
+      <p class="feat__tag">02 · Two seats, two jobs</p>
+      <h3>The sniper has the rifle. The spotter has the truth.</h3>
+      <div class="seats">
+        <div><h4>Sniper</h4><p>5–25x scope and mil reticle. 0.1 mil turrets, bolt, breathing sway, recoil that throws the picture off.</p></div>
+        <div><h4>Spotter</h4><p>20–60x glass, laser rangefinder, wind meter if you brought one. Sees the splash. Calls the miss.</p></div>
+      </div>
+      <p>No meter? Read it like outdoors: mirage boiling past 300 m, the flags and windsock at the hide, scrub swaying in the session wind.</p>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <figure class="feat__media"><img src="img/shot-valley.jpg" alt="The valley from the rifle seat: wadi, dirt track and terraced walls" loading="lazy" width="1920" height="1080"></figure>
+    <div class="feat__body">
+      <p class="feat__tag">03 · A valley built from code</p>
+      <h3>No level asset. Not one.</h3>
+      <p>The game mode loads a stock template map and <code>AOverwatchRange</code> builds the whole valley at runtime from a seed, identically on host and client: escarpment walls, side canyons, a dry wadi, a mud-brick compound at 1480 m, smoke, birds and wind-lifted dust.</p>
+      <ul class="feat__list">
+        <li>Steel at 1000, 1200, 1500 and 1800 m, a warm-up bay at 350–600 m</li>
+        <li>Gongs, a mover on a rail, bottles, binary jugs, rabbits, ragdoll dummies</li>
+        <li><code>ow.Hour</code> drives the sun, the haze and the mirage heat</li>
+      </ul>
+    </div>
+  </article>
+
+  <article class="feat feat--flip reveal">
+    <figure class="feat__media"><img src="img/shot-bulletcam.jpg" alt="Bullet-cam: the body in x-ray glass, the round entering the ribcage" loading="lazy" width="1920" height="1080"></figure>
+    <div class="feat__body">
+      <p class="feat__tag">04 · Wound model and bullet-cam</p>
+      <h3>An energy ledger, in x-ray.</h3>
+      <p>A killing shot chases the round in. At 5 m the body turns to glass and the track runs through layered anatomy derived from Z-Anatomy. The round arrives with what the ballistics left it, and every centimetre of tissue spends some. The Wound Lab runs the same model on a cutaway block, live.</p>
+    </div>
+  </article>
+
+  <article class="feat reveal">
+    <figure class="feat__media"><img src="img/shot-loadout.jpg" alt="Loadout screen, Rifle Rig tab: rifle slots with callouts, spotter station, rifle stats" loading="lazy" width="1920" height="1080"></figure>
+    <div class="feat__body">
+      <p class="feat__tag">05 · Loadout</p>
+      <h3>Every stat is a number the game actually flies.</h3>
+      <p>Press <kbd>L</kbd>. Five tabs, a lit 3D studio of the rifle, mouse, keys or gamepad. Optics, muzzle devices, barrels from 20" carbine to 27" heavy, four loads and five bullet types. Hover a part and the bars flash better or worse.</p>
+      <img class="feat__strip" src="img/loadout-icons.jpg" alt="Loadout tile icons" loading="lazy" width="1120" height="320">
+    </div>
+  </article>
+</section>
+
+<section class="section gallery" id="gallery">
+  <div class="section__head">
+    <p class="kicker">// glass</p>
+    <h2>Out of the box.<br><em>No optional packs.</em></h2>
+    <p class="lede">In-engine frames from a fresh clone. The code-built look, before any scanned rock or scrub.</p>
+  </div>
+  <div class="gallery__grid">
+    <button class="shot shot--wide" data-full="img/shot-scope.jpg" data-cap="Behind the 5–25x. Elevation dialed, the mil reticle on a far plate."><img src="img/shot-scope.jpg" alt="Behind the scope" loading="lazy"></button>
+    <button class="shot" data-full="img/shot-bulletcam.jpg" data-cap="Bullet-cam, 491 m chest shot. X-ray glass, the track through the anatomy."><img src="img/shot-bulletcam.jpg" alt="Bullet-cam" loading="lazy"></button>
+    <button class="shot" data-full="img/shot-valley.jpg" data-cap="The valley from the rifle seat, HUD off."><img src="img/shot-valley.jpg" alt="The valley" loading="lazy"></button>
+    <button class="shot shot--wide" data-full="img/shot-loadout.jpg" data-cap="The loadout screen. Rifle Rig tab."><img src="img/shot-loadout.jpg" alt="Loadout screen" loading="lazy"></button>
+    <button class="shot shot--long" data-full="img/intel-map.jpg" data-cap="Intel map. The hide at +200 m, range arcs to 1800 m."><img src="img/intel-map.jpg" alt="Intel map" loading="lazy"></button>
+    <button class="shot" data-full="img/dope-card.jpg" data-cap="The dope card: drop and drift 1000–1800 m, wind clock, cosine table."><img src="img/dope-card.jpg" alt="Dope card" loading="lazy"></button>
+    <button class="shot" data-full="img/spotter-kit.jpg" data-cap="The spotter kit, rendered by the Blender scripts in tools/."><img src="img/spotter-kit.jpg" alt="Spotter kit renders" loading="lazy"></button>
+    <button class="shot shot--long" data-full="img/key-art.jpg" data-cap="Key art. It hangs on the loadout screen's Intel tab. Not an in-engine frame."><img src="img/key-art.jpg" alt="Key art" loading="lazy"></button>
+  </div>
+</section>
+
+<section class="section play" id="play">
+  <div class="section__head">
+    <p class="kicker">// get on the glass</p>
+    <h2>Clone it. Build it.<br><em>Call your first splash.</em></h2>
+  </div>
+  <div class="play__grid">
+    <div class="panel play__steps">
+      <ol>
+        <li><b>Get</b> Unreal Engine 5.8 and Visual Studio 2022 on Windows, with a DX12 GPU.</li>
+        <li><b>Clone</b> the repo and open <code>TheRange.uproject</code>. Let it build the C++ module.</li>
+        <li><b>Run</b> one of the scripts. First in takes the rifle, second takes the spotting scope.</li>
+        <li><b>Optional:</b> pull the free packs in <code>FETCH_ASSETS.md</code> for scanned rock, scrub and bodies. It runs without them.</li>
+      </ol>
+    </div>
+    <div class="term panel">
+      <div class="term__bar"><i></i><i></i><i></i><span>cmd</span><button class="term__copy" id="copyBtn" type="button">copy</button></div>
+<pre id="termText"><span class="c">:: clone</span>
+git clone https://github.com/knoxy4/the-range.git
+
+<span class="c">:: you host, you take the rifle</span>
+host.cmd
+
+<span class="c">:: they join, they take the spotting scope</span>
+join.cmd &lt;host ip&gt;
+
+<span class="c">:: alone on either seat</span>
+solo.cmd      <span class="c">:: rifle, debug readout on</span>
+solo.cmd 2    <span class="c">:: spotter</span></pre>
+    </div>
+  </div>
+  <p class="play__note">Host needs UDP 7777 reachable. Listen server, two seats, the valley builds from the same seed on both machines and the server resolves every hit from the ballistics trace.</p>
+  <div class="play__cta">
+    <a class="btn btn--hot btn--lg" href="https://github.com/knoxy4/the-range">Clone on GitHub</a>
+    <a class="btn btn--ghost btn--lg" href="https://github.com/knoxy4/the-range/blob/main/README.md">Read the README</a>
+  </div>
+</section>
+
+</main>
+
+<footer class="foot">
+  <div class="foot__brand">THE RANGE</div>
+  <p>Code and original content under <a href="https://github.com/knoxy4/the-range/blob/main/LICENSE">Apache 2.0</a>. Bundled third-party assets keep their own licences: see <a href="https://github.com/knoxy4/the-range/blob/main/CREDITS.md">CREDITS</a>. Anatomy derived from Z-Anatomy (CC BY-SA 4.0). Bebas Neue and IBM Plex under the SIL OFL 1.1.</p>
+  <p class="muted">Made by <a href="https://github.com/knoxy4">knoxy4</a>. A toy and a testbed, not a finished game. Not affiliated with Epic Games.</p>
+</footer>
+
+<div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Image viewer" hidden>
+  <button class="lightbox__close" id="lbClose" type="button" aria-label="Close">&times;</button>
+  <figure><img id="lbImg" alt=""><figcaption id="lbCap"></figcaption></figure>
+</div>
+
+<script src="solver.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
