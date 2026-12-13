@@ -11,6 +11,19 @@ The spotter has the wide glass, the rangefinder and the wind. The sniper has the
 - **Loadout:** a loadout screen with a 3D studio, ammo, optics, muzzle devices and a ballistics tab.
 - **World:** everything is code-built at runtime. There is no level asset. The valley, the materials and the lighting all come from code.
 
+## The wound model, in x-ray
+
+A kill plays a bullet-cam. The body goes to x-ray 5 m before impact, and the round crawls through layered anatomy, tinting each structure as it reaches it. Then the body falls with the x-ray held. The round arrives with whatever energy the ballistics left it, and every centimetre of tissue spends some of that.
+
+| | |
+|---|---|
+| ![Bullet-cam: the round entering the ribcage](docs/img/shot-bulletcam.jpg) | ![The round inside the chest, the structures it has passed tinted](docs/img/xray-wound.jpg) |
+| *Entry.* | *Inside. Each structure tints as the round reaches it.* |
+| ![The round leaving the back, bone fragments spraying off it](docs/img/xray-channel.jpg) | ![The body folding forward, still in x-ray](docs/img/xray-fall.jpg) |
+| *Exit through the back, 12 bone fragments.* | *The fall. The x-ray holds until the body stops.* |
+
+The last three frames are from one auto-test shot (`ow.AutoTest 1`, no wind, `ow.LookDev 1`, UE5 mannequin added locally). The game's wound log for it reads: body at 491 m; 8.6 mm, 670 m/s and 4349 J at the skin; a 30 cm track with an 8 cm exit through the back; costal cartilages fractured, diaphragm perforated, liver torn, stomach perforated, aorta transected, L1 comminuted, 12 bone fragments. The Wound Lab tab in the loadout screen runs the same model on a gel block.
+
 Status: a toy and a testbed, not a finished game. Known gaps include: target bodies don't replicate to the joining client yet, and there's no audio unless you supply clips (see `FETCH_ASSETS.md`).
 
 ## Build and run
