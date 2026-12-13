@@ -749,8 +749,9 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 				Rep.bCam = true;
 				Rep.CamOpp = Opp;
 				Rep.Dir = R.ImpactDir;
-				Rep.WoundCm = Wound.Length;
-				Rep.bExited = Wound.bExited;
+				// the cam crawls the same track the trauma note and the drawn channel describe (OverwatchWound), ROLL's where there is none
+				Rep.WoundCm = bWp ? Wp.TrackCm : Wound.Length;
+				Rep.bExited = bWp ? Wp.bExit : Wound.bExited;
 				for (int32 P : Wound.Pieces) { Rep.HitPieces.AddUnique(P); }
 			}
 			else if (ARollKillCam* KillCam = ARollKillCam::Get(World, true))
@@ -762,7 +763,12 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 			const bool bHead = Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
 			Rep.bTarget = true;
 			Rep.HitKind = uint8(bHead ? EOverwatchHitKind::Headshot : EOverwatchHitKind::Body);
-			Rep.Label = bHead ? TEXT("HEADSHOT") : (Wound.Lines.Num() > 0 ? Wound.Lines[0].ToUpper() : FString(TEXT("HIT")));
+			// The call names the first structure the round itself struck in OverwatchWound's profile, the same model as the trauma
+			// note, so the log, the feed and the note agree. ROLL's primitive anatomy only where there is no profile.
+			FString FirstHit;
+			if (bWp) { for (const OverwatchWound::FEvent& E : Wp.Events) { if (!E.bFragments) { FirstHit = FString::Printf(TEXT("%s — %s"), *E.Label, *E.Injury); break; } } }
+			if (FirstHit.IsEmpty() && Wound.Lines.Num() > 0) { FirstHit = Wound.Lines[0]; }
+			Rep.Label = bHead ? TEXT("HEADSHOT") : (FirstHit.IsEmpty() ? FString(TEXT("HIT")) : FirstHit.ToUpper());
 			const int32 RangeBonus = FMath::RoundToInt(Rep.RangeM / 10.f);
 			Rep.Score = (bHead ? 300 : 100) + RangeBonus * (bHead ? 2 : 1);
 		}
