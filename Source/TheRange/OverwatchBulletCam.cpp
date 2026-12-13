@@ -205,7 +205,7 @@ void AOverwatchBulletCam::Begin(const FOverwatchBulletShot& InShot, APawn* Retur
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(this, 0.f); }
 	Phase = EPhase::Flight;
 	PhaseT = 0.f;
-	UE_LOG(LogTheRange, Display, TEXT("OW bullet-cam: %.0f m flight, wound %.0f cm, %s"), Len.Last() * 0.01f, Shot.WoundCm, Shot.bExited ? TEXT("exits") : TEXT("stops"));
+	UE_LOG(LogTheRange, Display, TEXT("OW bullet-cam: %.0f m flown (path length, not the horizontal range in the OW shot line), wound %.0f cm, %s"), Len.Last() * 0.01f, Shot.WoundCm, Shot.bExited ? TEXT("exits") : TEXT("stops"));
 }
 
 FVector AOverwatchBulletCam::PathAt(float Dist) const
