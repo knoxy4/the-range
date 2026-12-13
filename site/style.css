@@ -105,6 +105,14 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
 .item p { margin: 0; font-size: 16px; }
 .item--fig { grid-column: span 1; }
 
+/* x-ray sequence */
+.xray { margin-top: 40px; }
+.xray h3 { font-size: 28px; border-bottom: 1px solid var(--rule); padding-bottom: 4px; margin-bottom: 14px; }
+.xray__strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 24px; align-items: start; }
+.xray__strip a { display: block; }
+.xray__log { margin-top: 22px; max-width: 640px; }
+.xray__log th { width: 80px; }
+
 /* figures */
 .figs { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 24px; align-items: start; }
 .figs--wide { grid-column: 1 / -1; }
@@ -147,6 +155,6 @@ input:focus-visible, select:focus-visible, button:focus-visible { outline: 2px s
   .card { font-size: 12px; }
   .card th, .card td { padding: 5px 4px; }
   .card th:nth-child(7), .card td:nth-child(7), .card th:nth-child(2), .card td:nth-child(2) { display: none; }
-  .items, .figs { grid-template-columns: 1fr; }
+  .items, .figs, .xray__strip { grid-template-columns: 1fr; }
   .ret svg { max-width: 280px; margin: 0 auto; }
 }

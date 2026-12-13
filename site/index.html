@@ -173,11 +173,11 @@
     </div>
     <div class="item">
       <h3>Wound model</h3>
-      <p>A kill plays a bullet-cam. The body goes to x-ray at 5 m and the track runs through layered anatomy from Z-Anatomy. The round shows up with whatever energy the ballistics left it, and every centimetre of tissue costs some of that. The Wound Lab tab runs the same model on a test block.</p>
+      <p>A kill plays a bullet-cam. The body goes to x-ray at 5 m and the track runs through layered anatomy from Z-Anatomy (Figs. 5 to 8). The round shows up with whatever energy the ballistics left it, and every centimetre of tissue costs some of that. The Wound Lab tab runs the same model on a test block.</p>
     </div>
     <figure class="item item--fig">
       <img src="img/shot-bulletcam.jpg" alt="Bullet-cam: body in x-ray, the round entering the ribcage" loading="lazy" width="1920" height="1080">
-      <figcaption><b>Fig. 5</b> Bullet-cam, 491 m chest shot. UE5 mannequin added locally.</figcaption>
+      <figcaption><b>Fig. 5</b> Bullet-cam, chest shot from the auto-test. UE5 mannequin added locally.</figcaption>
     </figure>
     <div class="item">
       <h3>Loadout</h3>
@@ -188,15 +188,32 @@
       <p>It's a listen server with two seats. First player in gets the rifle, second gets the scope. The server resolves every hit from the ballistics trace. Open UDP 7777 on the host.</p>
     </div>
   </div>
+  <div class="xray" id="xray">
+    <h3>One shot, through the body</h3>
+    <div class="xray__strip">
+      <figure><a href="img/xray-wound.jpg"><img src="img/xray-wound.jpg" alt="X-ray bullet-cam: the round inside the chest, the structures it has passed tinted" loading="lazy" width="1920" height="1080"></a><figcaption><b>Fig. 6</b> Inside. Each structure tints as the round reaches it.</figcaption></figure>
+      <figure><a href="img/xray-channel.jpg"><img src="img/xray-channel.jpg" alt="X-ray bullet-cam: the round leaving the back, bone fragments spraying off it" loading="lazy" width="1920" height="1080"></a><figcaption><b>Fig. 7</b> Exit through the back, 12 bone fragments.</figcaption></figure>
+      <figure><a href="img/xray-fall.jpg"><img src="img/xray-fall.jpg" alt="X-ray bullet-cam: the body folding forward, still in x-ray" loading="lazy" width="1920" height="1080"></a><figcaption><b>Fig. 8</b> The fall. X-ray holds until the body stops.</figcaption></figure>
+    </div>
+    <table class="spec xray__log">
+      <caption>Wound report, Figs. 6 to 8</caption>
+      <tr><th>Shot</th><td>Auto-test, body at 450 m (491 m flown from the hide), no wind</td></tr>
+      <tr><th>At skin</th><td>8.6 mm, 670 m/s, 4349 J</td></tr>
+      <tr><th>Track</th><td>30 cm, exit 8 cm through the back</td></tr>
+      <tr><th>Bone</th><td>Costal cartilages fractured, L1 comminuted, 12 fragments</td></tr>
+      <tr><th>Soft</th><td>Diaphragm perforated, liver torn, stomach perforated, aorta transected</td></tr>
+    </table>
+    <p class="note">Every line is from the game's own wound log for this shot. The energy at the skin is what the solver left the round after 491 m of flight, and the track is where the gel ledger ran it out of the body. HUD off, UE5 mannequin added locally.</p>
+  </div>
 </section>
 
 <section class="sec" id="figures">
   <h2><span>4</span>Figures</h2>
   <div class="figs">
-    <figure class="figs--wide"><a href="img/shot-loadout.jpg"><img src="img/shot-loadout.jpg" alt="Loadout screen, Rifle Rig tab" loading="lazy" width="1920" height="1080"></a><figcaption><b>Fig. 6</b> Loadout, Rifle Rig tab.</figcaption></figure>
-    <figure><a href="img/dope-card.jpg"><img src="img/dope-card.jpg" alt="In-game dope card" loading="lazy" width="900" height="675"></a><figcaption><b>Fig. 7</b> In-game dope card, Ballistics tab.</figcaption></figure>
-    <figure><a href="img/intel-map.jpg"><img src="img/intel-map.jpg" alt="Intel map with range arcs" loading="lazy" width="1280" height="720"></a><figcaption><b>Fig. 8</b> Intel map. Hide at +200 m, arcs to 1800 m.</figcaption></figure>
-    <figure><a href="img/spotter-kit.jpg"><img src="img/spotter-kit.jpg" alt="Spotter kit renders" loading="lazy" width="1024" height="576"></a><figcaption><b>Fig. 9</b> Spotter kit, rendered by the Blender scripts in <code>tools/</code>.</figcaption></figure>
+    <figure class="figs--wide"><a href="img/shot-loadout.jpg"><img src="img/shot-loadout.jpg" alt="Loadout screen, Rifle Rig tab" loading="lazy" width="1920" height="1080"></a><figcaption><b>Fig. 9</b> Loadout, Rifle Rig tab.</figcaption></figure>
+    <figure><a href="img/dope-card.jpg"><img src="img/dope-card.jpg" alt="In-game dope card" loading="lazy" width="900" height="675"></a><figcaption><b>Fig. 10</b> In-game dope card, Ballistics tab.</figcaption></figure>
+    <figure><a href="img/intel-map.jpg"><img src="img/intel-map.jpg" alt="Intel map with range arcs" loading="lazy" width="1280" height="720"></a><figcaption><b>Fig. 11</b> Intel map. Hide at +200 m, arcs to 1800 m.</figcaption></figure>
+    <figure><a href="img/spotter-kit.jpg"><img src="img/spotter-kit.jpg" alt="Spotter kit renders" loading="lazy" width="1024" height="576"></a><figcaption><b>Fig. 12</b> Spotter kit, rendered by the Blender scripts in <code>tools/</code>.</figcaption></figure>
   </div>
 </section>
 
