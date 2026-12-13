@@ -22,7 +22,7 @@ A kill plays a bullet-cam. The body goes to x-ray 5 m before impact, and the rou
 | ![The round leaving the back, bone fragments spraying off it](docs/img/xray-channel.jpg) | ![The body folding forward, still in x-ray](docs/img/xray-fall.jpg) |
 | *Exit through the back, 12 bone fragments.* | *The fall. The x-ray holds until the body stops.* |
 
-The last three frames are from one auto-test shot (`ow.AutoTest 1`, no wind, `ow.LookDev 1`, UE5 mannequin added locally). The game's wound log for it reads: body at 491 m; 8.6 mm, 670 m/s and 4349 J at the skin; a 30 cm track with an 8 cm exit through the back; costal cartilages fractured, diaphragm perforated, liver torn, stomach perforated, aorta transected, L1 comminuted, 12 bone fragments. The Wound Lab tab in the loadout screen runs the same model on a gel block.
+The last three frames are from one auto-test shot (`ow.AutoTest 1`, no wind, `ow.LookDev 1`, UE5 mannequin added locally). From the game's log for it: body at 450 m (491 m of flight path from the hide, 200 m up); 8.6 mm, 670 m/s and 4349 J at the skin; a 30 cm track with an 8 cm exit through the back; costal cartilages fractured, diaphragm perforated, liver torn, stomach perforated, aorta transected, L1 comminuted, 12 bone fragments. The Wound Lab tab in the loadout screen runs the same model on a gel block.
 
 Status: a toy and a testbed, not a finished game. Known gaps include: target bodies don't replicate to the joining client yet, and there's no audio unless you supply clips (see `FETCH_ASSETS.md`).
 
