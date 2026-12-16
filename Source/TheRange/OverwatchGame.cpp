@@ -1,5 +1,11 @@
 #include "OverwatchGame.h"
 #include "OverwatchHdOpp.h"
+#include "OverwatchLoadoutScreen.h"
+#include "Misc/CoreDelegates.h"
+#include "Misc/DelayedAutoRegister.h"
+#include "Misc/Paths.h"
+#include "Tickable.h"
+#include "UnrealClient.h"
 
 #include "Components/StaticMeshComponent.h"
 #include "CanvasItem.h"
@@ -41,7 +47,7 @@ namespace
 
 	const FColor DirtColor(142, 118, 86);
 	const FColor RockColor(118, 110, 100);
-	const FColor SteelColor(178, 178, 182);
+	const FColor SteelColor(232, 104, 28);   // hi-vis orange paint: bare grey steel vanished into the haze at 1500-1800 m
 	const FColor PostColor(70, 60, 48);
 	const FColor BagColor(128, 112, 80);
 	const FColor BermColor(96, 78, 56);
@@ -53,6 +59,46 @@ namespace
 	const double RangeLenY = 220000.0;
 
 	double Smooth01(double T) { T = FMath::Clamp(T, 0.0, 1.0); return T * T * (3.0 - 2.0 * T); }
+
+	TAutoConsoleVariable<FString> CvCapture(TEXT("ow.Capture"), TEXT(""), TEXT("Showcase frames: 'secs:tag secs:tag ...' saves the screen (UI included) to Saved/Screenshots/Showcase/<tag>.png that many real seconds into the game."));
+	TAutoConsoleVariable<float> CvCaptureQuit(TEXT("ow.CaptureQuit"), 0.f, TEXT("Showcase frames: quit this many real seconds into the game; 0 = stay."));
+
+	/** ow.Capture / ow.CaptureQuit: timed frames for the README, taken by the game itself. */
+	class FOwCaptureTicker : public FTickableGameObject
+	{
+	public:
+		virtual void Tick(float) override
+		{
+			UWorld* W = nullptr;
+			if (GEngine) { for (const FWorldContext& C : GEngine->GetWorldContexts()) { if (C.WorldType == EWorldType::Game || C.WorldType == EWorldType::PIE) { W = C.World(); break; } } }
+			if (!W || !W->GetFirstPlayerController()) { return; }
+			const float Now = W->GetRealTimeSeconds();
+			TArray<FString> Shots;
+			CvCapture.GetValueOnGameThread().ParseIntoArrayWS(Shots);
+			for (const FString& S : Shots)
+			{
+				FString T, Tag;
+				if (!S.Split(TEXT(":"), &T, &Tag) || Done.Contains(Tag) || Now < FCString::Atof(*T)) { continue; }
+				Done.Add(Tag);
+				FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / TEXT("Screenshots/Showcase") / (Tag + TEXT(".png")), true, false);
+				UE_LOG(LogTheRange, Display, TEXT("OW capture: %s at %.1f s"), *Tag, Now);
+			}
+			const float Quit = CvCaptureQuit.GetValueOnGameThread();
+			if (Quit > 0.f && Now >= Quit && !bQuit) { bQuit = true; GEngine->Exec(W, TEXT("quit")); }
+		}
+		virtual TStatId GetStatId() const override { RETURN_QUICK_DECLARE_CYCLE_STAT(FOwCaptureTicker, STATGROUP_Tickables); }
+		virtual ETickableTickType GetTickableTickType() const override { return ETickableTickType::Always; }
+	private:
+		TSet<FString> Done;
+		bool bQuit = false;
+	};
+	TUniquePtr<FOwCaptureTicker> GOwCapture;
+	FDelayedAutoRegisterHelper GOwCaptureReg(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	{
+		if (IsRunningCommandlet()) { return; }
+		GOwCapture = MakeUnique<FOwCaptureTicker>();
+		FCoreDelegates::OnPreExit.AddLambda([]() { GOwCapture.Reset(); });
+	});
 }
 
 // ------------------------------------------------------------------------------------------------------------------- range
@@ -1040,7 +1086,7 @@ void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
 		}
 		if (const AOverwatchGameState* GS = World->GetGameState<AOverwatchGameState>())
 		{
-			const FString Sc = FString::Printf(TEXT("%d"), GS->Score);
+			const FString Sc = FString::Printf(TEXT("SCORE  %d"), GS->Score);   // a bare number up here read as a debug counter
 			float TW = 0.f, TH = 0.f;
 			GetTextSize(Sc, TW, TH, Font ? Font : Small, 1.3f);
 			DrawText(Sc, FLinearColor(1.f, 1.f, 1.f, 0.85f), W - TW - 28.f, Y + 6.f, Font ? Font : Small, 1.3f);
@@ -1123,6 +1169,7 @@ void AOverwatchHUD::DrawHUD()
 	Super::DrawHUD();
 	if (!Canvas || !PlayerOwner) { return; }
 	if (CvLookDev.GetValueOnGameThread() != 0) { return; }   // look-dev frames: the picture only
+	if (SOverwatchLoadout::IsOpen()) { return; }   // the menu is up: the scope readouts showed through behind it
 	AOverwatchPawn* P = Cast<AOverwatchPawn>(PlayerOwner->GetPawn());
 	if (!P) { return; }
 

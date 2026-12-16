@@ -14,6 +14,8 @@
 #include "Materials/MaterialInterface.h"
 #include "UObject/ConstructorHelpers.h"
 #include "UObject/StrongObjectPtr.h"
+#include "MeshDescription.h"
+#include "StaticMeshAttributes.h"
 #if WITH_EDITOR
 #include "Materials/Material.h"
 #include "Materials/MaterialExpressionScalarParameter.h"
@@ -59,7 +61,7 @@ namespace
 	TAutoConsoleVariable<int32> CvStudioFlipOptics(TEXT("ow.StudioFlipOptics"), 0, TEXT("Loadout studio: turn real optic models end for end, bits: 1 fixed 10x, 2 3-18x, 4 5-25x, 8 7-35x."));
 	TAutoConsoleVariable<int32> CvStudioRealBody(TEXT("ow.StudioRealBody"), 1, TEXT("Loadout studio: 1 = the imported M700 body when it is in the project, 0 = the code-built chassis."));
 	TAutoConsoleVariable<float> CvStudioScopeZ(TEXT("ow.StudioScopeZ"), 8.f, TEXT("Loadout studio: the scope's centre height above the M700's axis, cm."));
-	TAutoConsoleVariable<float> CvStudioBoreZ(TEXT("ow.StudioBoreZ"), 1.5f, TEXT("Loadout studio: the M700's bore height (muzzle devices sit on it), cm."));
+	TAutoConsoleVariable<float> CvStudioBoreZ(TEXT("ow.StudioBoreZ"), 0.f, TEXT("Loadout studio: nudge on the M700's measured bore height (muzzle devices sit on it), cm."));
 	TAutoConsoleVariable<float> CvStudioExposure(TEXT("ow.StudioExposure"), 0.f, TEXT("Loadout studio: exposure bias (stops) on the capture."));
 
 	const FVector StudioAt(0.f, 0.f, -400000.f);   // well under the valley floor; its own lighting channel keeps the sun off it
@@ -108,6 +110,45 @@ namespace
 }
 
 UMaterialInterface* OverwatchPaintMaster() { return StudioMaster(); }
+
+FRotator OverwatchM700MeshToRifle()
+{
+	return FMatrix(FVector(0.f, 1.f, 0.f), FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FVector::ZeroVector).Rotator();
+}
+
+FVector OverwatchM700Muzzle()
+{
+	// Measured off the body's own vertices, once: the hand-typed 73.7 / 1.5 left the muzzle devices floating off the crown
+	// (Knox, 2026-12-16). The crown is the body's furthest-forward ring; its centre is the bore. Falls back to the old
+	// numbers outside the editor binary (no mesh description there).
+	static FVector Cached(TNumericLimits<float>::Max());
+	if (Cached.X != TNumericLimits<float>::Max()) { return Cached; }
+	Cached = FVector(73.7f, 0.f, 1.5f);
+#if WITH_EDITORONLY_DATA
+	const FRotator R = OverwatchM700MeshToRifle();
+	TArray<FVector> Pts;
+	for (const TCHAR* Path : { TEXT("/Game/Overwatch/Rifle/M700/sm_1.sm_1"), TEXT("/Game/Overwatch/Rifle/M700/sm_0.sm_0"), TEXT("/Game/Overwatch/Rifle/M700/sm_2.sm_2") })
+	{
+		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path);
+		const FMeshDescription* MD = M ? M->GetMeshDescription(0) : nullptr;
+		if (!MD) { continue; }
+		FStaticMeshConstAttributes Attr(*MD);
+		TVertexAttributesConstRef<FVector3f> Pos = Attr.GetVertexPositions();
+		for (const FVertexID V : MD->Vertices().GetElementIDs()) { Pts.Add(R.RotateVector(FVector(Pos[V]))); }
+	}
+	if (Pts.Num() > 0)
+	{
+		float MaxX = -TNumericLimits<float>::Max();
+		for (const FVector& P : Pts) { MaxX = FMath::Max(MaxX, float(P.X)); }
+		FBox Ring(ForceInit);
+		for (const FVector& P : Pts) { if (P.X > MaxX - 0.4f) { Ring += P; } }
+		const FVector C = Ring.GetCenter();
+		Cached = FVector(MaxX, C.Y, C.Z);
+		UE_LOG(LogTemp, Display, TEXT("OW M700 muzzle measured: X %.2f  Y %.2f  Z %.2f  (crown %.2f x %.2f cm)"), Cached.X, Cached.Y, Cached.Z, Ring.GetSize().Y, Ring.GetSize().Z);
+	}
+#endif
+	return Cached;
+}
 
 AOverwatchLoadoutStudio::AOverwatchLoadoutStudio()
 {
@@ -198,6 +239,8 @@ AOverwatchLoadoutStudio* AOverwatchLoadoutStudio::Get(UWorld* World)
 
 UTextureRenderTarget2D* AOverwatchLoadoutStudio::Thumb(const FString& PartId) const
 {
+	// only once engraved: a target made but not yet captured is its black clear colour, and the tile showed a black box
+	if (!Engraved.Contains(PartId)) { return nullptr; }
 	const TObjectPtr<UTextureRenderTarget2D>* T = Thumbs.Find(PartId);
 	return T ? T->Get() : nullptr;
 }
@@ -407,9 +450,16 @@ FVector AOverwatchLoadoutStudio::BuildPart(const FPart& P, USceneComponent* Pare
 	}
 	case ESlot::Magazine:
 	{
+		// A detachable box magazine that reads at thumbnail size: steel body (an all-black box filled the tile as a black
+		// slab), a ribbed side, the floorplate, and the top round showing brass and copper in the feed lips.
 		const float H = P.Rounds <= 5 ? 7.f : P.Rounds <= 10 ? 11.f : 15.f;
-		Box(FVector(0.f, 0.f, -H * 0.5f), FVector(8.f, 3.6f, H), TEXT("black"));
-		Box(FVector(0.f, 0.f, -H - 0.6f), FVector(8.6f, 4.f, 1.2f), TEXT("gun"));
+		Box(FVector(0.f, 0.f, -H * 0.5f), FVector(8.f, 3.6f, H), TEXT("gun"));
+		for (int32 i = 0; i < 3; ++i) { Box(FVector(0.f, 1.85f, -H * (0.25f + 0.25f * i)), FVector(6.4f, 0.25f, 0.6f), TEXT("black")); }
+		Box(FVector(0.f, 0.f, -H - 0.6f), FVector(8.6f, 4.f, 1.2f), TEXT("black"));
+		Box(FVector(-0.4f, 0.f, 0.35f), FVector(7.4f, 3.f, 0.7f), TEXT("black"));   // feed lips
+		Tube(-3.6f, 1.6f, 0.f, 0.9f, 1.4f, TEXT("brass"));
+		Tube(1.6f, 3.0f, 0.f, 0.9f, 0.85f, TEXT("brass"));
+		Tube(3.0f, 4.6f, 0.f, 0.9f, 0.8f, TEXT("copper"));
 		return At + FVector(0.f, 0.f, -H * 0.5f);
 	}
 	case ESlot::Ammo:
@@ -497,7 +547,7 @@ void AOverwatchLoadoutStudio::ShowLoadout(const FLoadout& L)
 	UStaticMesh* Body = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Overwatch/Rifle/M700/sm_1.sm_1"));
 	if (Body && CvStudioRealBody.GetValueOnGameThread() != 0)
 	{
-		const FRotator MeshToRifle = FMatrix(FVector(0.f, 1.f, 0.f), FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FVector::ZeroVector).Rotator();
+		const FRotator MeshToRifle = OverwatchM700MeshToRifle();
 		const TCHAR* PartPaths[] = { TEXT("/Game/Overwatch/Rifle/M700/sm_1.sm_1"), TEXT("/Game/Overwatch/Rifle/M700/sm_0.sm_0"), TEXT("/Game/Overwatch/Rifle/M700/sm_2.sm_2") };
 		for (const TCHAR* Path : PartPaths)
 		{
@@ -513,7 +563,8 @@ void AOverwatchLoadoutStudio::ShowLoadout(const FLoadout& L)
 			R.Add(Cm);
 		}
 		// mounts in rifle space (the body runs X -32 .. 73.7, receiver top at Z 4.4, the bore a little under it)
-		const float MuzzleX = 73.7f, BoreZ = CvStudioBoreZ.GetValueOnGameThread();
+		const FVector Crown = OverwatchM700Muzzle();
+		const float MuzzleX = Crown.X, BoreZ = Crown.Z + CvStudioBoreZ.GetValueOnGameThread();
 		BagOffset = FVector(-24.f - 47.f, 0.f, -15.5f);
 		FrameDist = 330.f;
 		if (L.Get(ESlot::Barrel)) { Anchors.Add(int32(ESlot::Barrel), FVector(48.f, 0.f, BoreZ)); }
@@ -521,7 +572,7 @@ void AOverwatchLoadoutStudio::ShowLoadout(const FLoadout& L)
 		{
 			const FString Id = M->Id;
 			const float Half = Id == TEXT("muzzle_can") ? 10.6f : Id == TEXT("muzzle_brake") ? 3.5f : Id == TEXT("muzzle_hider") ? 3.f : 0.4f;
-			Anchors.Add(int32(ESlot::Muzzle), BuildPart(*M, Rifle, R, FVector(MuzzleX + Half, 0.f, BoreZ), &L));
+			Anchors.Add(int32(ESlot::Muzzle), BuildPart(*M, Rifle, R, FVector(MuzzleX + Half, Crown.Y, BoreZ), &L));
 		}
 		if (const FPart* O = L.Get(ESlot::Optic)) { Anchors.Add(int32(ESlot::Optic), BuildPart(*O, Rifle, R, FVector(13.f, 0.f, CvStudioScopeZ.GetValueOnGameThread()), &L)); }
 		if (L.Get(ESlot::Magazine)) { Anchors.Add(int32(ESlot::Magazine), FVector(12.f, 0.f, -3.f)); }   // its own internal magazine: the slot points at the floorplate
@@ -645,6 +696,7 @@ void AOverwatchLoadoutStudio::TickThumbs()
 		// imported parts stream their textures in first; engraving the same frame left them white
 		if (Time - ThumbBuiltAt < 0.7f) { return; }
 		ThumbCam->CaptureScene();
+		Engraved.Add(PendingThumb);
 		bThumbPending = false;
 		return;
 	}
@@ -660,7 +712,10 @@ void AOverwatchLoadoutStudio::TickThumbs()
 		for (UStaticMeshComponent* C : ThumbParts) { C->UpdateComponentToWorld(); B += C->Bounds.GetBox(); }
 		const FVector Center = B.GetCenter();
 		const float Radius = FMath::Max(B.GetExtent().Size(), 2.f);
-		const float Dist = Radius / FMath::Tan(FMath::DegreesToRadians(ThumbCam->FOVAngle * 0.5f)) * 1.05f;
+		// far enough for the width (the FOV is horizontal) and for the height of the 16:10 tile: a tall part (the magazine)
+		// framed on width alone overfilled the tile top to bottom and read as a black slab
+		const float TanH = FMath::Tan(FMath::DegreesToRadians(ThumbCam->FOVAngle * 0.5f)), TanV = TanH * 200.f / 320.f;
+		const float Dist = FMath::Max(Radius / TanH, B.GetExtent().Z * 1.35f / TanV) * 1.05f;
 		const FVector From = Center + FVector(-0.55f, 0.75f, 0.38f).GetSafeNormal() * Dist;   // a 3/4 view from the near side, a little above
 		ThumbCam->SetWorldLocationAndRotation(From, (Center - From).Rotation());
 		// a dark card behind the part, so black parts still read against it
@@ -670,6 +725,7 @@ void AOverwatchLoadoutStudio::TickThumbs()
 		UTextureRenderTarget2D* RT = MakeRT(this, 320, 200);
 		ThumbCam->TextureTarget = RT;
 		Thumbs.Add(P.Id, RT);
+		PendingThumb = P.Id;
 		for (UStaticMeshComponent* C : ThumbParts) { if (C) { C->PrestreamTextures(3.f, true); } }
 		ThumbBuiltAt = Time;
 		bThumbPending = true;

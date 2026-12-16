@@ -46,6 +46,7 @@ namespace
 {
 	TAutoConsoleVariable<int32> CvHdAnatomy(TEXT("ow.HdAnatomy"), 1, TEXT("1 = the kill-cam and bullet-cam show OVERWATCH's HD anatomy (Z-Anatomy) in the glassed body instead of ROLL's primitive pieces."));
 	TAutoConsoleVariable<int32> CvHdAnatomyLog(TEXT("ow.HdAnatomyLog"), 1, TEXT("1 = log what the HD anatomy shows and what a cam's track crosses."));
+	TAutoConsoleVariable<float> CvHdStruckGlow(TEXT("ow.HdStruckGlow"), 2.5f, TEXT("HD anatomy: emissive strength on a structure the round has passed (times its glow, which settles to 0.6)."));
 
 	struct FPartDef { FName Name; FString Label; EOwTissue Tissue; FName Bone; };
 	struct FFit { FString MeshPkg; TMap<FName, FTransform> Rel; };
@@ -141,7 +142,7 @@ namespace
 
 		auto* Col = Vec(TEXT("Color"), FLinearColor(0.8f, 0.75f, 0.62f));
 		auto* Sub = Vec(TEXT("SubColor"), FLinearColor(0.8f, 0.3f, 0.2f));
-		auto* Hi = Vec(TEXT("HiColor"), FLinearColor(1.f, 0.55f, 0.15f));
+		auto* Hi = Vec(TEXT("HiColor"), FLinearColor(1.f, 0.11f, 0.015f));   // struck tissue: a saturated red-orange (the old pale amber washed out behind the skin glass)
 		auto* Rough = Sca(TEXT("Rough"), 0.5f);
 		auto* Pores = Sca(TEXT("Pores"), 0.2f);
 		auto* Sheen = Sca(TEXT("Sheen"), 0.2f);
@@ -200,11 +201,14 @@ namespace
 		Fres->Exponent = 4.f; Fres->BaseReflectFraction = 0.02f;
 		auto* SheenE = Mul(Mul(Fres, Sheen), Col);
 		auto* GlowE = Mul(Hi, Glow);
+		// struck tissue goes dark under its glow, so the orange reads as orange: over a sunlit white bone it tonemapped to peach
+		auto* GlowA = NewObject<UMaterialExpressionSaturate>(M); GlowA->Input.Connect(0, Glow); All.Add(GlowA);
+		auto* BaseHot = NewObject<UMaterialExpressionLinearInterpolate>(M); BaseHot->A.Connect(0, Base); BaseHot->B.Connect(0, MulC(Base, 0.12f)); BaseHot->Alpha.Connect(0, GlowA); All.Add(BaseHot);
 		auto* Emis = Add(SheenE, GlowE);
 		auto* Scat = NewObject<UMaterialExpressionConstant>(M); Scat->R = 0.85f; All.Add(Scat);
 		for (UMaterialExpression* E : All) { M->GetExpressionCollection().AddExpression(E); }
 		UMaterialEditorOnlyData* Ed = M->GetEditorOnlyData();
-		Ed->BaseColor.Connect(0, Base);
+		Ed->BaseColor.Connect(0, BaseHot);
 		Ed->Roughness.Connect(0, RoughV);
 		Ed->Specular.Connect(0, Spec);
 		Ed->EmissiveColor.Connect(0, Emis);
@@ -571,8 +575,8 @@ void UOverwatchAnatomyComponent::TickComponent(float DeltaTime, ELevelTick TickT
 		if (P.Glow <= 0.f) { continue; }
 		bAny = true;
 		// struck: a bright beat that settles to a held glow, so the track stays readable through the fall
-		P.Glow = FMath::Max(P.Glow - Dt * 1.2f, 0.35f);
-		if (P.Paint) { P.Paint->SetScalarParameterValue(TEXT("Glow"), P.Glow * 2.5f); }
+		P.Glow = FMath::Max(P.Glow - Dt * 1.2f, 0.6f);
+		if (P.Paint) { P.Paint->SetScalarParameterValue(TEXT("Glow"), P.Glow * CvHdStruckGlow.GetValueOnGameThread()); }
 	}
 	if (!bAny) { SetComponentTickEnabled(false); }
 }

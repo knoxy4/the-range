@@ -485,9 +485,16 @@ def parts_spotting_scope(m: dict[str, bpy.types.Material]) -> list[bpy.types.Obj
     # Low-profile tactical tripod head + pan arm + 3 legs with twist-lock collars
     p.append(add_box("QuickShoe", (-0.015, 0.0, sz - 0.048), (0.056, 0.044, 0.024), m["black"], bevel=0.002))
     p.append(add_cyl("PanHead", (-0.015, 0.0, sz - 0.076), 0.028, 0.042, m["black"], "Z", verts=24))
-    arm = add_cyl("PanArm", (-0.118, 0.036, sz - 0.096), 0.0065, 0.165, m["rubber"], "X", verts=16)
-    arm.rotation_euler = Euler((0.0, math.radians(16), math.radians(-18)), "XYZ")
+    # Pan handle: a short arm straight out the back of the head, sloping a little down, rubber grip on its end. (The old
+    # arm's Euler replaced the cylinder's X-axis turn, so it stood near vertical and read as a fourth leg.)
+    pan_from = Vector((-0.040, 0.0, sz - 0.078))
+    pan_dir = Vector((-0.96, 0.26, -0.12)).normalized()
+    arm = add_cyl("PanArm", tuple(pan_from + pan_dir * 0.05), 0.0055, 0.100, m["black"], "Z", verts=16)
+    arm.rotation_euler = pan_dir.to_track_quat("Z", "Y").to_euler()
     p.append(arm)
+    grip = add_cyl("PanGrip", tuple(pan_from + pan_dir * 0.078), 0.0085, 0.044, m["rubber"], "Z", verts=16)
+    grip.rotation_euler = pan_dir.to_track_quat("Z", "Y").to_euler()
+    p.append(grip)
     for i, deg in enumerate((0, 120, 240)):
         a = math.radians(deg)
         top = Vector((-0.015 + 0.024 * math.cos(a), 0.024 * math.sin(a), sz - 0.090))
@@ -716,13 +723,19 @@ def main() -> None:
         ("SM_OW_DopeBook", lambda m: parts_dope_book(m)),
         ("SM_OW_SandbagBerm", lambda m: parts_sandbag_berm(m)),
     ]
+    # `blender --background --python build_gunsmith_pack.py -- SM_OW_SpottingScope` rebuilds only the named meshes.
+    import sys
+    only = set(sys.argv[sys.argv.index("--") + 1:]) if "--" in sys.argv else set()
     for name, fn in jobs:
+        if only and name not in only:
+            continue
         clear_scene()
         m = init_materials()
         join_and_export(fn(m), name, export=True)
 
     # Finally export complete assembled hero rifle + render showcase preview
-    render_showcase()
+    if not only:
+        render_showcase()
 
 
 if __name__ == "__main__":

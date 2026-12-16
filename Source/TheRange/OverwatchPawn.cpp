@@ -52,6 +52,11 @@ namespace
 	TAutoConsoleVariable<float> CvZero(TEXT("ow.Zero"), 100.f, TEXT("Zero range, metres."));
 	TAutoConsoleVariable<int32> CvTrace(TEXT("ow.Trace"), 0, TEXT("1 = draw the flown path for a few seconds (development builds)."));
 	TAutoConsoleVariable<float> CvEye(TEXT("ow.Eye"), 62.f, TEXT("Eye height above the pad, prone behind the parapet, cm."));
+	TAutoConsoleVariable<FString> CvLookDevCam(TEXT("ow.LookDevCam"), TEXT(""), TEXT("Showcase frames: \"X Y Z [pitch] [fov]\" puts the camera that far off the eye in look space (cm; X forward, Y right, Z up), tilted by pitch degrees, at fov; empty = the eye."));
+	TAutoConsoleVariable<float> CvLookDevCamHold(TEXT("ow.LookDevCamHold"), 15.f, TEXT("Seconds each ow.LookDevCam framing is held when several are given."));
+	TAutoConsoleVariable<float> CvLookDevCamStart(TEXT("ow.LookDevCamStart"), 30.f, TEXT("Real seconds into the game before the first ow.LookDevCam framing of a sequence ends."));
+	TAutoConsoleVariable<int32> CvAimPlate(TEXT("ow.AimPlate"), 0, TEXT("Showcase frames: hold the view on the plate at this range (1000/1200/1500/1800) with the dope card's elevation for it dialled; 0 = off."));
+	TAutoConsoleVariable<float> CvAimMag(TEXT("ow.AimMag"), 0.f, TEXT("Showcase frames: with ow.AimPlate, the magnification to hold (clamped to the optic); 0 = leave it."));
 	TAutoConsoleVariable<int32> CvAutoTest(TEXT("ow.AutoTest"), 0, TEXT("Validation: 1 = the rifle solves and fires one round at each plate in turn (server, 4 s apart). The 'OW shot' log lines are the table."));
 
 	const FLinearColor BodyColor(0.22f, 0.24f, 0.17f);
@@ -142,6 +147,18 @@ void AOverwatchPawn::BeginPlay()
 	// Start looking down at the 500 m line, where the near bay is: the hide is on a ridge and everything is below the horizon.
 	Pitch = FMath::Clamp(-FMath::RadiansToDegrees(FMath::Atan2(GetActorLocation().Z, 50000.f)), PitchDown, PitchUp);
 	SetupSeat();
+}
+
+UStaticMeshComponent* AOverwatchPawn::MakeTube(const TCHAR* Name, USceneComponent* Parent, float X0, float X1, float Dia, const FLinearColor& Color, const FVector& At)
+{
+	static UStaticMesh* Cyl = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cylinder.Cylinder"));
+	if (!Cyl) { return nullptr; }
+	// a box first for the paint and the bookkeeping, then the cylinder mesh on it, stood along X
+	UStaticMeshComponent* C = MakeBox(Name, Parent, At + FVector((X0 + X1) * 0.5f, 0.f, 0.f), FVector(Dia, Dia, X1 - X0), Color);
+	if (!C) { return nullptr; }
+	C->SetStaticMesh(Cyl);
+	C->SetRelativeRotation(FRotator(-90.f, 0.f, 0.f));
+	return C;
 }
 
 UStaticMeshComponent* AOverwatchPawn::MakeBox(const TCHAR* Name, USceneComponent* Parent, const FVector& Center, const FVector& Size, const FLinearColor& Color)
@@ -266,6 +283,19 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 	if (IsLocallyControlled() && Camera)
 	{
 		Camera->SetFieldOfView(CurrentFov());
+		if (LookDevCamOn())
+		{
+			// several framings in one run: '|'-separated, each held ow.LookDevCamHold real seconds from ow.LookDevCamStart
+			TArray<FString> Shots, V;
+			CvLookDevCam.GetValueOnGameThread().ParseIntoArray(Shots, TEXT("|"));
+			const float Hold = FMath::Max(CvLookDevCamHold.GetValueOnGameThread(), 1.f);
+			const int32 Pick = FMath::Clamp(int32(FMath::Max(GetWorld()->GetRealTimeSeconds() - CvLookDevCamStart.GetValueOnGameThread(), 0.f) / Hold), 0, FMath::Max(Shots.Num() - 1, 0));
+			if (Shots.IsValidIndex(Pick)) { Shots[Pick].ParseIntoArrayWS(V); }
+			auto F = [&V](int32 I, float D) { return V.IsValidIndex(I) ? FCString::Atof(*V[I]) : D; };
+			Camera->SetRelativeLocationAndRotation(FVector(F(0, 0.f), F(1, 0.f), F(2, 0.f)), FRotator(F(3, 0.f), 0.f, 0.f));
+			if (V.Num() >= 5) { Camera->SetFieldOfView(F(4, 90.f)); }
+		}
+		else { Camera->SetRelativeLocationAndRotation(FVector::ZeroVector, FRotator::ZeroRotator); }
 		TickOptics(Dt);
 	}
 }
@@ -372,9 +402,10 @@ bool AOverwatchSniperPawn::BuildRifleLook()
 	if (!LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Overwatch/Rifle/M700/sm_1.sm_1"))) { return false; }
 	for (UStaticMeshComponent* C : RifleLook) { if (C) { C->DestroyComponent(); } }
 	RifleLook.Reset();
+	if (LookScopeRoot) { LookScopeRoot->DestroyComponent(); LookScopeRoot = nullptr; }
 	const FVector O(0.f, 6.f, -9.5f);
 	auto Keep = [this](UStaticMeshComponent* C) { if (C) { RifleLook.Add(C); } return C; };
-	const FRotator MeshToRifle = FMatrix(FVector(0.f, 1.f, 0.f), FVector(0.f, 0.f, 1.f), FVector(1.f, 0.f, 0.f), FVector::ZeroVector).Rotator();
+	const FRotator MeshToRifle = OverwatchM700MeshToRifle();
 	for (const TCHAR* Path : { TEXT("/Game/Overwatch/Rifle/M700/sm_1.sm_1"), TEXT("/Game/Overwatch/Rifle/M700/sm_0.sm_0"), TEXT("/Game/Overwatch/Rifle/M700/sm_2.sm_2") })
 	{
 		UStaticMesh* M = LoadObject<UStaticMesh>(nullptr, Path);
@@ -390,6 +421,7 @@ bool AOverwatchSniperPawn::BuildRifleLook()
 	}
 	using namespace OverwatchLoadout;
 	const FLoadout& L = LookLoadout;
+	LookBipod = nullptr;
 	// optic: each its own model, as in the studio
 	LookOptic = nullptr;
 	if (const FPart* P = L.Get(ESlot::Optic))
@@ -402,30 +434,63 @@ bool AOverwatchSniperPawn::BuildRifleLook()
 		const float Len = Id == TEXT("fixed_10") ? 30.f : Id == TEXT("scope_3_18") ? 35.f : Id == TEXT("scope_7_35") ? 44.f : 40.f;
 		const float Drop = Id == TEXT("scope_7_35") ? -2.5f : 0.f;
 		LookOptic = Keep(AddRealMesh(this, Rig, Path, O + FVector(13.f, 0.f, 8.f + Drop), Len, false));   // seen by the shooter too (Knox); TickSeat hides it behind the glass
+		if (!LookOptic)
+		{
+			// The optic's model isn't in this checkout (the FPS Weapon Bundle is fetched separately, FETCH_ASSETS.md): the hide showed a
+			// bare rail with the 5-25x "equipped" (README valley frame). Build the code scope the studio falls back to, under one parent
+			// so TickSeat hides it behind the glass as one piece.
+			USceneComponent* Scope = NewObject<USceneComponent>(this, MakeUniqueObjectName(this, USceneComponent::StaticClass(), TEXT("LookScope")));
+			Scope->SetupAttachment(Rig);
+			Scope->SetRelativeLocation(O + FVector(13.f, 0.f, 8.f));
+			Scope->RegisterComponent();
+			const float Bell = Id == TEXT("fixed_10") ? 4.4f : Id == TEXT("scope_3_18") ? 5.2f : Id == TEXT("scope_7_35") ? 6.8f : 6.f;
+			const float X0 = -Len * 0.35f, X1 = Len * 0.35f;
+			Keep(MakeTube(TEXT("ScopeTube"), Scope, X0, X1, 3.f, GunColor));
+			Keep(MakeTube(TEXT("ScopeEye"), Scope, X0 - 7.f, X0, 4.4f, GunColor));
+			Keep(MakeTube(TEXT("ScopeRing"), Scope, X0 + 0.5f, X0 + 3.f, 3.9f, GlassColor));
+			Keep(MakeTube(TEXT("ScopeShoulder"), Scope, X1, X1 + 3.f, (3.f + Bell) * 0.5f, GunColor));
+			Keep(MakeTube(TEXT("ScopeBell"), Scope, X1 + 3.f, X1 + 8.f, Bell, GunColor));
+			if (UStaticMeshComponent* T = MakeBox(TEXT("ScopeTurret"), Scope, FVector(0.f, 0.f, 2.6f), FVector(3.2f, 3.2f, 2.6f), GlassColor)) { Keep(T); }
+			if (UStaticMeshComponent* W = MakeBox(TEXT("ScopeWind"), Scope, FVector(0.f, 2.6f, 0.f), FVector(3.f, 2.4f, 3.f), GlassColor)) { Keep(W); }
+			for (int32 Ring = 0; Ring < 2; ++Ring)
+			{
+				const float Rx = Ring == 0 ? -6.f : 6.f;
+				if (UStaticMeshComponent* R = MakeBox(TEXT("ScopeMount"), Scope, FVector(Rx, 0.f, -2.4f), FVector(1.6f, 3.6f, 3.2f), GlassColor)) { Keep(R); }
+			}
+			LookScopeRoot = Scope;
+		}
 	}
-	// muzzle device on the muzzle; the shot's blast comes from its far end
-	float Device = 1.f;
+	// muzzle device on the muzzle, its rear face on the crown (measured off the mesh: the typed 73.7 / 1.5 left it floating off
+	// the end, Knox 2026-12-16); the shot's blast comes from its far end
+	const FVector Crown = O + OverwatchM700Muzzle();
+	float Device = 0.f;
 	if (const FPart* P = L.Get(ESlot::Muzzle))
 	{
 		const FString Id = P->Id;
 		if (Id == TEXT("muzzle_can"))
 		{
 			Device = 21.f;
-			if (!Keep(AddRealMesh(this, Rig, TEXT("/Game/FPS_Weapon_Bundle/Weapons/Meshes/Accessories/SM_Suppressor5.SM_Suppressor5"), O + FVector(73.7f + 10.5f, 0.f, 1.5f), 21.f, false)))
-			{ Keep(MakeBox(TEXT("LookCan"), Rig, O + FVector(73.7f + 10.5f, 0.f, 1.5f), FVector(21.f, 4.4f, 4.4f), GunColor)); }
+			if (!Keep(AddRealMesh(this, Rig, TEXT("/Game/FPS_Weapon_Bundle/Weapons/Meshes/Accessories/SM_Suppressor5.SM_Suppressor5"), Crown + FVector(10.5f, 0.f, 0.f), 21.f, false)))
+			{ Keep(MakeBox(TEXT("LookCan"), Rig, Crown + FVector(10.5f, 0.f, 0.f), FVector(21.f, 4.4f, 4.4f), GunColor)); }
 		}
-		else if (Id == TEXT("muzzle_brake")) { Device = 7.f; Keep(MakeBox(TEXT("LookBrake"), Rig, O + FVector(73.7f + 3.5f, 0.f, 1.5f), FVector(7.f, 3.f, 3.f), GunColor)); }
-		else if (Id == TEXT("muzzle_hider")) { Device = 6.f; Keep(MakeBox(TEXT("LookHider"), Rig, O + FVector(73.7f + 3.f, 0.f, 1.5f), FVector(6.f, 2.6f, 2.6f), GunColor)); }
+		else if (Id == TEXT("muzzle_brake"))
+		{
+			// the studio's brake: a body on the crown with three ports a side
+			Device = 7.f;
+			Keep(MakeTube(TEXT("LookBrake"), Rig, 0.f, 7.f, 3.f, GunColor, Crown));
+			for (int32 i = 0; i < 3; ++i) { for (int32 s = -1; s <= 1; s += 2) { Keep(MakeBox(TEXT("LookBrakePort"), Rig, Crown + FVector(1.5f + i * 2.f, s * 1.3f, 0.f), FVector(1.f, 1.f, 2.2f), GlassColor)); } }
+		}
+		else if (Id == TEXT("muzzle_hider")) { Device = 6.f; Keep(MakeBox(TEXT("LookHider"), Rig, Crown + FVector(3.f, 0.f, 0.f), FVector(6.f, 2.6f, 2.6f), GunColor)); }
 	}
-	MuzzleLocal = O + FVector(73.7f + Device + 1.f, 0.f, 1.5f);
+	MuzzleLocal = Crown + FVector(Device + 1.f, 0.f, 0.f);
 	// support: Trin's bipod and rear bag (Content/Overwatch/Meshes), boxes where they aren't in
 	if (const FPart* P = L.Get(ESlot::Support))
 	{
 		const FString Id = P->Id;
 		if (Id == TEXT("support_bipod") || Id == TEXT("support_both"))
 		{
-			if (!Keep(AddRealMesh(this, Rig, TEXT("/Game/Overwatch/Meshes/SM_OW_Bipod.SM_OW_Bipod"), O + FVector(47.f, 0.f, -2.f - 11.f), 26.f, false, true)))
-			{ Keep(MakeBox(TEXT("LookBipod"), Rig, O + FVector(47.f, 0.f, -13.f), FVector(3.f, 22.f, 22.f), GunColor)); }
+			LookBipod = Keep(AddRealMesh(this, Rig, TEXT("/Game/Overwatch/Meshes/SM_OW_Bipod.SM_OW_Bipod"), O + FVector(47.f, 0.f, -2.f - 11.f), 26.f, false, true));
+			if (!LookBipod) { LookBipod = Keep(MakeBox(TEXT("LookBipod"), Rig, O + FVector(47.f, 0.f, -13.f), FVector(3.f, 22.f, 22.f), GunColor)); }
 		}
 		if (Id == TEXT("support_bag") || Id == TEXT("support_both"))
 		{
@@ -470,6 +535,46 @@ void AOverwatchSniperPawn::ServerLoadout_Implementation(const FString& Record)
 	ApplyKit(OverwatchLoadout::Rollup(L));
 }
 
+bool AOverwatchPawn::LookDevCamOn() { return !CvLookDevCam.GetValueOnGameThread().TrimStartAndEnd().IsEmpty(); }
+
+void AOverwatchSniperPawn::TickBipodRest()
+{
+	// The bipod hangs off the rig, which turns with the look, and the eye sits higher over the pad than the bipod is long: its feet
+	// stood in the air (README valley frame). A sandbag rest on the pad under them, its top held at the lower foot.
+	if (!LookBipod || !LookBipod->IsVisible())
+	{
+		if (BipodRest) { BipodRest->SetVisibility(false); }
+		return;
+	}
+	const FBox Feet = LookBipod->Bounds.GetBox();
+	const FVector Under(Feet.GetCenter().X, Feet.GetCenter().Y, Feet.Min.Z);
+	FHitResult Hit;
+	FCollisionQueryParams Q(SCENE_QUERY_STAT(OwBipodRest), false, this);
+	const float PadZ = GetWorld()->LineTraceSingleByChannel(Hit, Under + FVector(0.f, 0.f, 5.f), Under - FVector(0.f, 0.f, 200.f), ECC_Visibility, Q) ? float(Hit.ImpactPoint.Z) : float(GetActorLocation().Z);
+	const float Height = FMath::Max(float(Under.Z) - PadZ, 0.f) + 2.f;   // a little into the pad and up round the feet
+	if (!BipodRest)
+	{
+		UStaticMesh* Bag = LoadObject<UStaticMesh>(nullptr, TEXT("/Game/Overwatch/Meshes/SM_OW_ShootingBag.SM_OW_ShootingBag"));
+		if (!Bag) { return; }
+		BipodRest = NewObject<UStaticMeshComponent>(this, TEXT("BipodRest"));
+		BipodRest->SetStaticMesh(Bag);
+		BipodRest->SetupAttachment(Seat);
+		BipodRest->SetAbsolute(true, true, true);
+		BipodRest->SetCollisionEnabled(ECollisionEnabled::NoCollision);
+		BipodRest->RegisterComponent();
+	}
+	BipodRest->SetVisibility(Height > 3.f);
+	// scale the bag to a 40 x 46 cm footprint across the feet and the height wanted, its bottom on the pad
+	const FBox B = BipodRest->GetStaticMesh()->GetBoundingBox();
+	const FVector Sz = B.GetSize();
+	const FRotator R(0.f, GetActorRotation().Yaw + Yaw + 90.f, 0.f);   // long side across the line of fire, under both feet
+	const FVector K(46.f / FMath::Max(Sz.X, 1.), 34.f / FMath::Max(Sz.Y, 1.), Height / FMath::Max(Sz.Z, 1.));
+	const FVector Centre(Under.X, Under.Y, PadZ + Height * 0.5f - 1.f);
+	BipodRest->SetWorldRotation(R);
+	BipodRest->SetWorldScale3D(K);
+	BipodRest->SetWorldLocation(Centre - R.RotateVector(B.GetCenter() * K));
+}
+
 FString AOverwatchSniperPawn::DeviceText() const
 {
 	const float Now = GetWorld()->GetTimeSeconds();
@@ -493,7 +598,16 @@ FVector AOverwatchSniperPawn::BoreDirection() const
 void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 {
 	// The shooter sees the scope on the rifle until the eye goes to the glass; then it would sit in front of the scope view.
-	if (LookOptic) { LookOptic->SetOwnerNoSee(GlassT > 0.02f); }
+	// (ow.LookDevCam pulls the camera back off the eye: the scope stays on the rail in that frame)
+	const bool bHideOptic = GlassT > 0.02f && !LookDevCamOn();
+	if (LookOptic) { LookOptic->SetOwnerNoSee(bHideOptic); }
+	if (LookScopeRoot)
+	{
+		TArray<USceneComponent*> Kids;
+		LookScopeRoot->GetChildrenComponents(true, Kids);
+		for (USceneComponent* K : Kids) { if (UPrimitiveComponent* Pc = Cast<UPrimitiveComponent>(K)) { Pc->SetOwnerNoSee(bHideOptic); } }
+	}
+	TickBipodRest();
 	// Loadout: pick up a change from the screen; a client sends its build so the server flies the same round.
 	if (IsLocallyControlled() && KitRev != OverwatchLoadout::Revision())
 	{
@@ -549,6 +663,27 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 		}
 		BoltHandle->SetRelativeLocation(FVector(4.f - Back * 7.f, 12.f - Lift * 3.5f, -9.f + Lift * 5.f));
 		BoltHandle->SetRelativeRotation(FRotator(0.f, 0.f, -Lift * 90.f));
+	}
+	// Showcase: the glass on one plate, dialled to the card's number for it (the README scope frame).
+	if (IsLocallyControlled() && CvAimPlate.GetValueOnGameThread() > 0)
+	{
+		for (TActorIterator<AOverwatchRange> It(GetWorld()); It; ++It)
+		{
+			for (const AOverwatchRange::FPlate& P : It->Plates())
+			{
+				if (P.RangeM != CvAimPlate.GetValueOnGameThread()) { continue; }
+				const FRotator To = (P.Center - EyeLocation()).Rotation();
+				Yaw = FRotator::NormalizeAxis(To.Yaw - GetActorRotation().Yaw);
+				Pitch = To.Pitch;
+				const float HideM = GetActorLocation().Z * 0.01f;
+				float E = 0.f, T = 0.f, D = 0.f;
+				OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), float(P.RangeM), -FMath::RadiansToDegrees(FMath::Atan2(HideM, float(P.RangeM))), E, T, D);
+				ElevMils = FMath::RoundToFloat(E * 10.f) / 10.f;   // what the card says, to the click
+				WindMils = 0.f;
+				if (CvAimMag.GetValueOnGameThread() > 0.f) { float Lo, Hi; MagRange(Lo, Hi); Mag = FMath::Clamp(CvAimMag.GetValueOnGameThread(), Lo, Hi); }
+			}
+			break;
+		}
 	}
 	// Validation: solve each plate from the eye and fire the solution. A hit inside the plate means the solver and the flight agree.
 	if (HasAuthority() && CvAutoTest.GetValueOnGameThread() != 0)

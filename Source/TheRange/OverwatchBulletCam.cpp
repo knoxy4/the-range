@@ -11,6 +11,8 @@
 #include "Kismet/GameplayStatics.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Misc/App.h"
+#include "Misc/Paths.h"
+#include "UnrealClient.h"
 #include "OverwatchLoadoutStudio.h"
 #include "OverwatchAnatomy.h"
 #include "RollCam.h"
@@ -31,6 +33,15 @@ namespace
 {
 	TAutoConsoleVariable<int32> CvBulletCam(TEXT("ow.BulletCam"), 1, TEXT("1 = a killing shot on a body plays OVERWATCH's bullet-cam (chase the round in, x-ray at 5 m, through the body, the fall) instead of ROLL's kill-cam."));
 	TAutoConsoleVariable<float> CvBulletCamSlow(TEXT("ow.BulletCamSlow"), 1.f, TEXT("Bullet-cam: scales every beat's length (2 = twice as slow)."));
+	TAutoConsoleVariable<int32> CvBulletCamShots(TEXT("ow.BulletCamShots"), 0, TEXT("Showcase frames: 1 = save the beats (flight end, wound, exit, fall) to Saved/Screenshots/Showcase/bc_*.png."));
+	TSet<FString> GSnapped;
+	void Snap(const TCHAR* Tag)
+	{
+		if (CvBulletCamShots.GetValueOnGameThread() == 0 || GSnapped.Contains(Tag)) { return; }
+		GSnapped.Add(Tag);
+		FScreenshotRequest::RequestScreenshot(FPaths::ProjectSavedDir() / FString::Printf(TEXT("Screenshots/Showcase/bc_%s.png"), Tag), false, false);
+		UE_LOG(LogTheRange, Display, TEXT("OW bullet-cam frame: %s"), Tag);
+	}
 	TAutoConsoleVariable<float> CvBulletCamXrayM(TEXT("ow.BulletCamXrayM"), 5.f, TEXT("Bullet-cam: the body goes x-ray when the round is this many metres out."));
 
 	TWeakObjectPtr<AOverwatchBulletCam> GActive;
@@ -116,7 +127,7 @@ AOverwatchBulletCam::AOverwatchBulletCam()
 	P.bOverride_MotionBlurAmount = true; P.MotionBlurAmount = 0.f;
 	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = 0.55f;
 	P.bOverride_FilmGrainIntensity = true; P.FilmGrainIntensity = 0.28f;
-	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 1.2f;
+	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = 0.f;   // no colour fringing: it rimmed the x-ray glass in red and green
 	P.bOverride_ColorSaturation = true; P.ColorSaturation = FVector4(0.82f, 0.86f, 0.92f, 1.f);
 	P.bOverride_ColorContrast = true; P.ColorContrast = FVector4(1.12f, 1.12f, 1.12f, 1.f);
 	P.bOverride_ColorGain = true; P.ColorGain = FVector4(0.96f, 1.f, 1.06f, 1.f);
@@ -186,7 +197,8 @@ void AOverwatchBulletCam::Begin(const FOverwatchBulletShot& InShot, APawn* Retur
 	Side = FVector::CrossProduct(FVector::UpVector, Dir).GetSafeNormal();
 	if (Side.IsNearlyZero()) { Side = FVector::RightVector; }
 
-	// the round: a copper slug with a brass base, its shock cone and a bright air trail
+	// the round: the bullet alone (no case: it left that in the chamber), copper jacket, boat-tail, long ogive; a faint air trail.
+	// The translucent shock cone that rode round it read as a debug mesh (README frames, 2026-12-16) and is gone.
 	UMaterialInterface* Paint = OverwatchPaintMaster();
 	auto Solid = [this, Paint](const FLinearColor& C, float Rough, float Metal)
 	{
@@ -194,9 +206,10 @@ void AOverwatchBulletCam::Begin(const FOverwatchBulletShot& InShot, APawn* Retur
 		if (D) { D->SetVectorParameterValue(TEXT("Color"), C); D->SetScalarParameterValue(TEXT("Rough"), Rough); D->SetScalarParameterValue(TEXT("Metal"), Metal); }
 		return D;
 	};
-	Slug = Part(Cyl, Solid(FLinearColor(0.55f, 0.24f, 0.1f), 0.22f, 1.f));
-	Nose = Part(Cone, Solid(FLinearColor(0.55f, 0.24f, 0.1f), 0.22f, 1.f));
-	Shock = Part(Cone, GlassPaint(FLinearColor(0.8f, 0.9f, 1.f), 0.25f, 0.01f));
+	UMaterialInstanceDynamic* Jacket = Solid(FLinearColor(0.80f, 0.42f, 0.27f), 0.28f, 1.f);
+	Slug = Part(Cyl, Jacket);
+	Nose = Part(Cone, Jacket);
+	Shock = Part(Cone, Jacket);   // the boat-tail: a short cone behind the bearing surface
 	Trail = Part(Cyl, GlassPaint(FLinearColor(1.f, 0.85f, 0.6f), 1.6f, 0.05f));
 
 	// world nearly frozen: the round moves on its own clock
@@ -221,16 +234,19 @@ FVector AOverwatchBulletCam::PathAt(float Dist) const
 void AOverwatchBulletCam::PlaceRound(const FVector& At, float TrailCm)
 {
 	const FRotator AlongDir = FRotationMatrix::MakeFromZ(Dir).Rotator();   // the basic cylinder and cone stand on Z
-	Slug->SetWorldLocationAndRotation(At - Dir * 2.4f, AlongDir); Slug->SetWorldScale3D(FVector(0.0086f, 0.0086f, 0.034f));
-	Nose->SetWorldLocationAndRotation(At + Dir * 1.f, AlongDir); Nose->SetWorldScale3D(FVector(0.0086f, 0.0086f, 0.02f));
-	Shock->SetWorldLocationAndRotation(At - Dir * 4.f, AlongDir); Shock->SetWorldScale3D(FVector(0.05f, 0.05f, 0.08f));
-	Trail->SetWorldLocationAndRotation(At - Dir * (TrailCm * 0.5f + 3.f), AlongDir); Trail->SetWorldScale3D(FVector(0.004f, 0.004f, TrailCm * 0.01f));
+	// a .338 300 gr match bullet, 8.6 mm across and ~4.7 cm long: 1.7 cm bearing surface, 2.4 cm ogive ahead, 0.6 cm boat-tail behind
+	// (the basic shapes are 100 units on a side, centred; the cone's tip is +Z)
+	Slug->SetWorldLocationAndRotation(At - Dir * 0.85f, AlongDir); Slug->SetWorldScale3D(FVector(0.0086f, 0.0086f, 0.017f));
+	Nose->SetWorldLocationAndRotation(At + Dir * 1.2f, AlongDir); Nose->SetWorldScale3D(FVector(0.0086f, 0.0086f, 0.024f));
+	Shock->SetWorldLocationAndRotation(At - Dir * 2.0f, FRotationMatrix::MakeFromZ(-Dir).Rotator()); Shock->SetWorldScale3D(FVector(0.0086f, 0.0086f, 0.012f));
+	Trail->SetWorldLocationAndRotation(At - Dir * (TrailCm * 0.5f + 2.6f), AlongDir); Trail->SetWorldScale3D(FVector(0.004f, 0.004f, TrailCm * 0.01f));
 }
 
 void AOverwatchBulletCam::XrayOn()
 {
 	if (bXray) { return; }
 	bXray = true;
+	ShowOthers(false);   // the x-ray beats and the fall are about one body: the others stood half in at the frame's edge
 	ARollOpp* O = Shot.Opp.Get();
 	if (!O || !O->GetMesh()) { return; }
 	USkeletalMeshComponent* M = O->GetMesh();
@@ -309,6 +325,34 @@ void AOverwatchBulletCam::XrayOff()
 	Hd.Reset();
 }
 
+FVector AOverwatchBulletCam::HeadAware(const FVector& At, float Lift) const
+{
+	const ARollOpp* O = Shot.Opp.Get();
+	const USkeletalMeshComponent* M = O ? O->GetMesh() : nullptr;
+	if (!M || M->GetBoneIndex(TEXT("head")) == INDEX_NONE) { return At; }
+	const FVector Head = M->GetBoneLocation(TEXT("head"));
+	return At + FVector(0.f, 0.f, FMath::Max(Head.Z - At.Z, 0.f) * Lift);
+}
+
+void AOverwatchBulletCam::ShowOthers(bool bShow)
+{
+	if (bShow)
+	{
+		for (TWeakObjectPtr<AActor>& A : HiddenOpps) { if (A.IsValid()) { A->SetActorHiddenInGame(false); } }
+		HiddenOpps.Reset();
+		return;
+	}
+	const ARollOpp* Target = Shot.Opp.Get();
+	for (TActorIterator<ARollOpp> It(GetWorld()); It; ++It)
+	{
+		ARollOpp* O = *It;
+		if (!O || O == Target || O->IsHidden()) { continue; }
+		if (Target && FVector::Dist(O->GetActorLocation(), Target->GetActorLocation()) > 3000.f) { continue; }
+		O->SetActorHiddenInGame(true);
+		HiddenOpps.Add(O);
+	}
+}
+
 void AOverwatchBulletCam::ApplyHit()
 {
 	if (bHitApplied) { return; }
@@ -353,9 +397,14 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		// the camera rides behind and beside the round, swinging round it; over the last part it eases out to the side to show the body
 		const float Orbit = PhaseT * 0.6f;
 		const FVector Chase = At - Dir * 70.f + Side * (FMath::Cos(Orbit) * 28.f) + FVector::UpVector * (14.f + FMath::Sin(Orbit) * 10.f);
-		const FVector Wide = Shot.Impact - Dir * 130.f + Side * 190.f + FVector::UpVector * 35.f;
+		const FVector Wide = Shot.Impact - Dir * 150.f + Side * 220.f + FVector::UpVector * 40.f;
 		const float W = Ease((U - 0.72f) / 0.28f);
-		Look(FMath::Lerp(Chase, Wide, W), FMath::Lerp(At + Dir * 120.f, At, W), FMath::Lerp(38.f, 30.f, W));
+		// the wide end keeps the head in frame (it was cut off at the top): aim a third of the way up to it, a little wider
+		Look(FMath::Lerp(Chase, Wide, W), FMath::Lerp(At + Dir * 120.f, HeadAware(At, 0.3f), W), FMath::Lerp(38.f, 40.f, W));
+		if (U >= 0.6f) { Snap(TEXT("flight_a")); }
+		if (U >= 0.75f) { Snap(TEXT("flight_b")); }
+		if (U >= 0.86f) { Snap(TEXT("flight_c")); }
+		if (U >= 0.97f) { Snap(TEXT("flight")); }
 		if (U >= 1.f) { Phase = EPhase::Wound; PhaseT = 0.f; XrayOn(); ApplyHit(); }
 		return;
 	}
@@ -368,7 +417,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		const float D = Ease(U) * Through;
 		PlaceRound(Shot.Impact + Dir * D, 40.f);
 		const bool bInside = D <= Shot.WoundCm;
-		Slug->SetVisibility(Shot.bExited || bInside); Nose->SetVisibility(Shot.bExited || bInside);
+		Slug->SetVisibility(Shot.bExited || bInside); Nose->SetVisibility(Shot.bExited || bInside); Shock->SetVisibility(Shot.bExited || bInside);
 		if (UOverwatchAnatomyComponent* A = Hd.Get()) { A->FeedRound(Shot.Impact + Dir * D); }
 		for (int32 i = 0; i < AnatParts.Num(); ++i)
 		{
@@ -377,8 +426,12 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		}
 		const float Orbit = 0.35f + U * 0.5f;
 		const FVector Mid = Shot.Impact + Dir * (Shot.WoundCm * 0.5f);
-		const FVector From = Mid + (Side * FMath::Cos(Orbit) - Dir * FMath::Sin(Orbit)) * 170.f + FVector::UpVector * 25.f;
-		Look(From, Shot.Impact + Dir * FMath::Min(D, Shot.WoundCm), 34.f);
+		const FVector From = Mid + (Side * FMath::Cos(Orbit) - Dir * FMath::Sin(Orbit)) * 240.f + FVector::UpVector * 30.f;
+		Look(From, HeadAware(Shot.Impact + Dir * FMath::Min(D, Shot.WoundCm), 0.35f), 44.f);
+		if (U >= 0.25f) { Snap(TEXT("wound_a")); }
+		if (U >= 0.45f) { Snap(TEXT("wound_b")); }
+		if (D >= Shot.WoundCm * 0.97f) { Snap(TEXT("exit_a")); }
+		if (D >= Shot.WoundCm + 12.f) { Snap(TEXT("exit_b")); }
 		if (U >= 1.f) { Phase = EPhase::Fall; PhaseT = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 0.25f); Slug->SetVisibility(false); Nose->SetVisibility(false); Shock->SetVisibility(false); Trail->SetVisibility(false); }
 		return;
 	}
@@ -400,6 +453,9 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 			RollBuildAnatomy(O->GetMesh(), Anat);
 			for (int32 i = 0; i < Anat.Num() && i < AnatParts.Num(); ++i) { if (AnatParts[i]) { AnatParts[i]->SetWorldTransform(Anat[i].Xf); } }
 		}
+		if (PhaseT > 0.8f) { Snap(TEXT("fall_a")); }
+		if (PhaseT > 1.5f) { Snap(TEXT("fall_b")); }
+		if (PhaseT > 2.4f) { Snap(TEXT("fall_c")); }
 		if (PhaseT > 1.2f) { UGameplayStatics::SetGlobalTimeDilation(this, 0.6f); }
 		if ((PhaseT > 1.6f && Still > 0.4f) || PhaseT > 6.f) { Finish(); }
 	}
@@ -408,6 +464,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 void AOverwatchBulletCam::Finish()
 {
 	XrayOff();
+	ShowOthers(true);
 	UGameplayStatics::SetGlobalTimeDilation(this, SavedDilation > 0.f ? SavedDilation : 1.f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, 0.25f); }
 	ApplyHit();   // if the beat never got there
@@ -420,6 +477,7 @@ void AOverwatchBulletCam::EndPlay(const EEndPlayReason::Type Reason)
 	if (GActive.Get() == this)
 	{
 		XrayOff();
+		ShowOthers(true);
 		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
 		GActive.Reset();
 	}

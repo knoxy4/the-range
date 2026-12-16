@@ -23,12 +23,85 @@ from PIL import Image, ImageDraw, ImageFilter, ImageFont
 import os as _os
 ROOT = _os.path.dirname(_os.path.dirname(_os.path.dirname(_os.path.abspath(__file__))))  # repo root
 
-OUT_DIR = Path(ROOT + r"\Content\Overwatch\Art")
+OUT_DIR = Path(ROOT) / "Content" / "Overwatch" / "Art"
 OUT_DIR.mkdir(parents=True, exist_ok=True)
+UI_FONTS = Path(ROOT) / "Content" / "Overwatch" / "UI" / "Fonts"
+
+
+# Point-mass G7 solver, line for line with site/solver.js and Source/TheRange/OverwatchBallistics.cpp,
+# so the printed card can never drift from the dope strip under the scope again.
+_G7 = [(0, .1198), (.05, .1197), (.1, .1196), (.15, .1194), (.2, .1193), (.25, .1194), (.3, .1194), (.35, .1194),
+       (.4, .1193), (.45, .1193), (.5, .1194), (.55, .1193), (.6, .1194), (.65, .1197), (.7, .1202), (.725, .1207),
+       (.75, .1215), (.775, .1226), (.8, .1242), (.825, .1266), (.85, .1306), (.875, .1368), (.9, .1464), (.925, .166),
+       (.95, .2054), (.975, .2993), (1, .3803), (1.025, .4015), (1.05, .4043), (1.075, .4034), (1.1, .4014),
+       (1.125, .3987), (1.15, .3955), (1.2, .3884), (1.25, .381), (1.3, .3732), (1.35, .3657), (1.4, .358), (1.5, .344),
+       (1.55, .3376), (1.6, .3315), (1.65, .326), (1.7, .3209), (1.75, .316), (1.8, .3117), (1.85, .3078), (1.9, .3042),
+       (1.95, .301), (2, .298), (2.05, .2951), (2.1, .2922), (2.15, .2892), (2.2, .2864), (2.25, .2835), (2.3, .2807),
+       (2.35, .2779), (2.4, .2752), (2.45, .2725), (2.5, .2697), (2.6, .267), (2.7, .2643), (2.8, .2615), (2.9, .2588),
+       (3, .2561)]
+
+
+def _cd(m: float) -> float:
+    if m <= _G7[0][0]:
+        return _G7[0][1]
+    if m >= _G7[-1][0]:
+        return _G7[-1][1]
+    for (m0, c0), (m1, c1) in zip(_G7, _G7[1:]):
+        if m0 <= m < m1:
+            return c0 + (c1 - c0) * (m - m0) / (m1 - m0)
+    return _G7[-1][1]
+
+
+def _integrate(mv, bc, sg, dir_xz, stop):
+    air, vs, dt, g = 1.05, 336.0, 0.002, 9.80665
+    k = air * math.pi / (8 * max(bc, 0.05) * 703.0696)
+    px = pz = 0.0
+    vx, vz = dir_xz[0] * mv, dir_xz[1] * mv
+    t = 0.0
+    while t < 12:
+        sp = math.hypot(vx, vz)
+        a = k * _cd(sp / vs) * sp
+        vx -= vx * a * dt
+        vz -= (vz * a + g) * dt
+        px += vx * dt
+        pz += vz * dt
+        t += dt
+        if stop(px, pz):
+            break
+    spin = 1.25 * (sg + 1.2) * max(t, 0) ** 1.83 * 0.0254
+    return px, pz, t, spin
+
+
+def solve_dope(rng_m: float, angle_deg: float, mv=820.0, bc=0.40, sg=1.8, zero=100.0):
+    """Elevation (mil above the zero), spin drift (mil), time of flight (s) for a shot at angle_deg."""
+    zx, zz, _, _ = _integrate(mv, bc, sg, (1, 0), lambda x, z: x >= zero)
+    z0 = math.atan2(-zz, zero)
+    a = math.radians(angle_deg)
+    los, up = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
+
+    def shot(th):
+        d = (los[0] * math.cos(th) + up[0] * math.sin(th), los[1] * math.cos(th) + up[1] * math.sin(th))
+        x, z, t, spin = _integrate(mv, bc, sg, d, lambda x, z: x * los[0] + z * los[1] >= rng_m)
+        return x * up[0] + z * up[1], t, spin
+
+    lo, hi = 0.0, math.radians(6)
+    for _ in range(40):
+        mid = 0.5 * (lo + hi)
+        if shot(mid)[0] < 0:
+            lo = mid
+        else:
+            hi = mid
+    th = 0.5 * (lo + hi)
+    _, tof, spin = shot(th)
+    return (th - z0) * 1000.0, spin / rng_m * 1000.0, tof
 
 
 def load_font(size: int, bold: bool = False, mono: bool = False) -> ImageFont.FreeTypeFont:
-    """Load a crisp Windows system font with graceful fallback."""
+    """The game's own UI faces (IBM Plex, bundled under Content/Overwatch/UI/Fonts), then Windows fonts."""
+    bundled = UI_FONTS / (("IBMPlexMono-SemiBold.ttf" if bold else "IBMPlexMono-Regular.ttf") if mono
+                          else ("IBMPlexSansCondensed-SemiBold.ttf" if bold else "IBMPlexSansCondensed-Medium.ttf"))
+    if bundled.exists() and bundled.stat().st_size > 1024:   # not an LFS pointer
+        return ImageFont.truetype(str(bundled), size)
     candidates: list[str] = []
     if mono:
         candidates = (
@@ -107,7 +180,7 @@ def build_dope_card() -> Path:
     f_title = load_font(38, bold=True)
     f_sub = load_font(20, bold=True, mono=True)
     f_hdr = load_font(22, bold=True, mono=True)
-    f_row = load_font(24, bold=True, mono=True)
+    f_row = load_font(21, bold=True, mono=True)
     f_sm = load_font(18, bold=False, mono=True)
 
     draw.text((76, 40), "OVERWATCH // .338 NM 300gr BALLISTIC DOPE", fill=(224, 210, 178, 255), font=f_title)
@@ -120,12 +193,12 @@ def build_dope_card() -> Path:
     draw.text((tx0 + 14, ty0 + 10), "VALIDATED DROP / DRIFT TABLE (NO WIND)", fill=(224, 210, 178, 255), font=f_hdr)
 
     cols = [
-        ("RANGE", 105),
-        ("LOS", 105),
-        ("ANG", 95),
-        ("ELEV", 125),
+        ("RANGE", 100),
+        ("LOS", 100),
+        ("ANG", 110),
+        ("ELEV MIL", 125),
         ("SPIN", 115),
-        ("TOF", 123),
+        ("TOF", 118),
     ]
     y_col = ty0 + 44
     draw.rectangle([tx0, y_col, tx1, y_col + 42], fill=(176, 158, 124, 220), outline=ink, width=2)
@@ -136,14 +209,14 @@ def build_dope_card() -> Path:
         if cx < tx1:
             draw.line([(cx, y_col), (cx, ty1)], fill=ink, width=2)
 
-    rows = [
-        ("1000 m", "1020 m", "-11.3°", " 9.15 mil", "0.21 R", "1.56 s"),
-        ("1200 m", "1217 m", " -9.5°", "11.98 mil", "0.27 R", "1.95 s"),
-        ("1400 m", "1414 m", " -8.1°", "15.25 mil", "0.34 R", "2.39 s"),
-        ("1500 m", "1513 m", " -7.5°", "17.07 mil", "0.37 R", "2.63 s"),
-        ("1650 m", "1662 m", " -6.9°", "20.10 mil", "0.43 R", "3.02 s"),
-        ("1800 m", "1811 m", " -6.3°", "23.48 mil", "0.50 R", "3.44 s"),
-    ]
+    hide_m = 200.0
+    rows = []
+    tofs = {}
+    for r in (1000, 1200, 1400, 1500, 1650, 1800):
+        ang = -math.degrees(math.atan2(hide_m, r))
+        elev, spin, tof = solve_dope(float(r), ang)
+        tofs[r] = tof
+        rows.append((f"{r} m", f"{math.hypot(r, hide_m):.0f} m", f"{ang:.1f}°", f"{elev:.1f}", f"{spin:.2f} R", f"{tof:.2f} s"))
     ry = y_col + 42
     row_h = (ty1 - ry) // len(rows)
     for idx, row in enumerate(rows):
@@ -153,7 +226,8 @@ def build_dope_card() -> Path:
         cx = tx0
         for j, (val, (_, col_w)) in enumerate(zip(row, cols)):
             color = accent if j == 3 else ink
-            draw.text((cx + 8, ry + 14), val, fill=color, font=f_row)
+            tw = draw.textlength(val, font=f_row)
+            draw.text((cx + col_w - 14 - tw, ry + 16), val, fill=color, font=f_row)   # right-aligned, inside its cell
             cx += col_w
         ry += row_h
 
@@ -182,20 +256,23 @@ def build_dope_card() -> Path:
     draw.text((ccx - 6, ccy + rad + 6), "6", fill=ink, font=f_hdr)
     draw.text((ccx + rad + 10, ccy - 12), "3", fill=accent, font=f_hdr)
     draw.text((ccx - rad - 24, ccy - 12), "9", fill=accent, font=f_hdr)
-    draw.text((ccx - 36, ccy - 68), "0.0x", fill=ink_soft, font=f_sm)
-    draw.text((ccx + 18, ccy - 44), "0.5x", fill=ink, font=f_sm)
-    draw.text((ccx + 26, ccy - 8), "1.0x", fill=accent, font=f_sm)
-    draw.text((ccx - 74, ccy - 8), "1.0x", fill=accent, font=f_sm)
-
+    # Clock values: 12/6 none, 1-5-7-11 half, 2-3-4 and 8-9-10 full. Labels sit in the quadrants, clear of the lines.
+    for deg, txt, col in ((30, "½", ink), (60, "1", accent), (120, "1", accent), (150, "½", ink),
+                          (210, "½", ink), (240, "1", accent), (300, "1", accent), (330, "½", ink)):
+        a = math.radians(deg - 90)
+        lx = ccx + (rad - 34) * math.cos(a)
+        ly = ccy + (rad - 34) * math.sin(a)
+        tw = draw.textlength(txt, font=f_sm)
+        draw.text((lx - tw / 2, ly - 11), txt, fill=col, font=f_sm)
     f_xs = load_font(15, bold=True, mono=True)
-    draw.text((wx0 + 14, wy1 - 72), "FLAG ANGLE / 4 = MPH", fill=ink, font=f_xs)
+    draw.text((wx0 + 14, wy1 - 72), "FLAG ANGLE / 9 = m/s", fill=ink, font=f_xs)
     draw.text((wx0 + 14, wy1 - 48), "BOIL=CALM | FLAT=5+ m/s", fill=ink_soft, font=f_xs)
 
     # Bottom section: Cosine Angle Cheat Sheet + Lead Notes
     bx0, by0, bx1, by1 = 42, 582, cw - 42, ch - 42
     draw.rectangle([bx0, by0, bx1, by1], outline=ink, width=3)
     draw.rectangle([bx0, by0, bx1, by0 + 38], fill=(42, 44, 38, 225))
-    draw.text((bx0 + 14, by0 + 7), "COSINE ANGLE CORRECTION (HORIZ = LOS × COS θ)   //   MOVER LEAD", fill=(224, 210, 178, 255), font=f_hdr)
+    draw.text((bx0 + 14, by0 + 7), "COSINE ANGLE CORRECTION (HORIZ = LOS × COS ANGLE)   //   MOVER LEAD", fill=(224, 210, 178, 255), font=f_hdr)
 
     cos_vals = [
         ("10°", "0.98"),
@@ -214,7 +291,8 @@ def build_dope_card() -> Path:
 
     draw.line([(cx + 6, by0 + 48), (cx + 6, by1 - 12)], fill=ink, width=2)
     draw.text((cx + 18, by0 + 52), "WALK (1.4 m/s):", fill=ink, font=f_hdr)
-    draw.text((cx + 18, by0 + 82), "1200m ~2.2m | 1500m ~2.5m", fill=ink_soft, font=f_xs)
+    lead = " | ".join(f"{r}m ~{1.4 * tofs[r]:.1f}m" for r in (1200, 1500))   # lead = speed x time of flight
+    draw.text((cx + 18, by0 + 82), lead, fill=ink_soft, font=f_xs)
     draw.text((cx + 18, by0 + 108), "DIAL ELEV · HOLD WIND", fill=accent, font=f_hdr)
 
     # Composite rounded card onto dark backdrop
@@ -225,10 +303,10 @@ def build_dope_card() -> Path:
     # Olive gaffer tape strips at all 4 corners
     tape_color = (96, 102, 74, 225)
     corners = [
-        (mx + 25, my + 20, -38),
-        (mx + cw - 25, my + 20, 38),
-        (mx + 25, my + ch - 20, 38),
-        (mx + cw - 25, my + ch - 20, -38),
+        (mx + 4, my + 2, -38),
+        (mx + cw - 4, my + 2, 38),
+        (mx + 4, my + ch - 2, 38),
+        (mx + cw - 4, my + ch - 2, -38),
     ]
     for tx, ty, angle in corners:
         strip = Image.new("RGBA", (180, 56), (0, 0, 0, 0))
@@ -416,6 +494,10 @@ def fix_spotter_ref_typo() -> Path | None:
 
 
 def main() -> None:
+    import sys
+    if "--dope-only" in sys.argv:
+        print(f"Generated: {build_dope_card()}")
+        return
     dope = build_dope_card()
     glass = build_scope_glass_overlay()
     extras = build_emblems_and_stamps()

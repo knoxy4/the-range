@@ -68,6 +68,7 @@ private:
 	UPROPERTY() TArray<TObjectPtr<UMaterialInterface>> SavedSkin;
 	TArray<TWeakObjectPtr<class USkeletalMeshComponent>> SkinComps;   // which skinned piece each saved paint came off
 	TArray<TWeakObjectPtr<UStaticMeshComponent>> Hidden;
+	TArray<TWeakObjectPtr<AActor>> HiddenOpps;   // the other bodies, out of the fall frame (they were cut in half at its edge)
 	TWeakObjectPtr<class UOverwatchAnatomyComponent> Hd;   // the HD anatomy when this body has one
 	TArray<float> AnatAt;
 	TArray<bool> AnatHit;
@@ -92,6 +93,9 @@ private:
 	void PlaceRound(const FVector& At, float TrailCm);
 	void XrayOn();
 	void XrayOff();
+	void ShowOthers(bool bShow);
+	/** Where to aim so the head stays in frame: Lift of the way from At up to the head bone. */
+	FVector HeadAware(const FVector& At, float Lift) const;
 	void ApplyHit();
 	void Finish();
 };
