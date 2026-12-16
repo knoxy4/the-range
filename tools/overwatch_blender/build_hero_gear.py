@@ -227,9 +227,15 @@ def build_spotting_scope() -> Path:
     # Low-profile hide tripod head + pan handle + 3 splayed legs
     parts.append(add_box("TripodShoe", (-0.015, 0.0, sz - 0.048), (0.055, 0.044, 0.024), m["black"], bevel=0.002))
     parts.append(add_cyl("TripodHead", (-0.015, 0.0, sz - 0.075), 0.028, 0.040, m["black"], axis="Z", verts=24))
-    handle = add_cyl("PanHandle", (-0.115, 0.035, sz - 0.095), 0.006, 0.16, m["rubber"], axis="X", verts=14)
-    handle.rotation_euler = Euler((0.0, math.radians(16), math.radians(-18)), "XYZ")
+    # Pan handle: short, out the back of the head, sloping a little down, rubber grip on its end (see build_gunsmith_pack).
+    pan_from = Vector((-0.040, 0.0, sz - 0.078))
+    pan_dir = Vector((-0.96, 0.26, -0.12)).normalized()
+    handle = add_cyl("PanHandle", tuple(pan_from + pan_dir * 0.05), 0.0055, 0.100, m["black"], axis="Z", verts=14)
+    handle.rotation_euler = pan_dir.to_track_quat("Z", "Y").to_euler()
     parts.append(handle)
+    grip = add_cyl("PanGrip", tuple(pan_from + pan_dir * 0.078), 0.0085, 0.044, m["rubber"], axis="Z", verts=14)
+    grip.rotation_euler = pan_dir.to_track_quat("Z", "Y").to_euler()
+    parts.append(grip)
 
     for idx, az_deg in enumerate((0, 120, 240)):
         az = math.radians(az_deg)
