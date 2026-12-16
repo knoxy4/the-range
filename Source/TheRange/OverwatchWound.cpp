@@ -434,7 +434,7 @@ void AOverwatchWoundFx::Build()
 		Segs.Add(G);
 	}	// bone fragments
 	UMaterialInstanceDynamic* Bn = Tissue ? UMaterialInstanceDynamic::Create(Tissue, this) : nullptr;
-	if (Bn) { Bn->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.8f, 0.68f)); Bn->SetScalarParameterValue(TEXT("Rough"), 0.5f); Bn->SetScalarParameterValue(TEXT("Glow"), 0.3f); }
+	if (Bn) { Bn->SetVectorParameterValue(TEXT("Color"), FLinearColor(0.85f, 0.8f, 0.68f)); Bn->SetScalarParameterValue(TEXT("Rough"), 0.5f); Bn->SetScalarParameterValue(TEXT("Glow"), 2.f); }   // hot specks: at 0.3 the 3-9 mm chips vanished among the bones
 	for (const OverwatchWound::FFragment& F : Prof.Fragments)
 	{
 		FFrag Fr;
@@ -500,7 +500,8 @@ void AOverwatchWoundFx::Tick(float DeltaSeconds)
 		bBlood = true;
 		if (ARollGore* G = ARollGore::Get(GetWorld()))
 		{
-			G->MistBurst(Prof.Exit, Prof.Dir, 14, 150.f, 450.f, 6.f, 1.2f, 28.f);
+			// a fine fast cone, not one big slow puff: in the bullet-cam's frozen time the old 6 cm puffs sat on the exit as a flat disc
+			G->MistBurst(Prof.Exit, Prof.Dir, 22, 350.f, 900.f, 2.2f, 0.9f, 22.f);
 			G->Burst(Prof.Exit, Prof.Dir * 400.f, 10, 0.6f, 350.f);
 		}
 	}

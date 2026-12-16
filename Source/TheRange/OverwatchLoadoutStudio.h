@@ -7,6 +7,10 @@
 
 /** A plain lit paint (vector "Color", scalars "Rough", "Metal"), built in code at first use; null outside the editor binary. */
 THERANGE_API class UMaterialInterface* OverwatchPaintMaster();
+/** The imported M700 body's mesh axes to rifle space (length on X, up on Z). */
+THERANGE_API FRotator OverwatchM700MeshToRifle();
+/** The centre of the M700's crown in rifle space (X forward), measured off the mesh once; muzzle devices seat their rear face here. */
+THERANGE_API FVector OverwatchM700Muzzle();
 
 class USceneCaptureComponent2D;
 class UTextureRenderTarget2D;
@@ -80,6 +84,8 @@ private:
 	float Time = 0.f;
 	int32 ThumbNext = 0;
 	bool bThumbPending = false;
+	FString PendingThumb;                  // the part under the thumb camera, captured on the next pass
+	TSet<FString> Engraved;                // parts whose thumbnail has actually been captured
 	float ThumbBuiltAt = 0.f;
 	bool bActive = false;
 

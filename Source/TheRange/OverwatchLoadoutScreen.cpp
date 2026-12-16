@@ -1239,7 +1239,8 @@ TSharedRef<SWidget> SOverwatchLoadout::StatPanel()
 			.Text_Lambda([this]()
 			{
 				const FStats& N = Shown();
-				return FText::FromString(FString::Printf(TEXT("%.0f-%.0fX  ·  %d RD  ·  %.1f S MAG CHANGE\n%s"), N.ScopeLo, N.ScopeHi, N.Rounds, N.ReloadSeconds, N.Cartridge.Name));
+				// one fact a line: run together it wrapped and left "CHANGE" alone on the next line
+				return FText::FromString(FString::Printf(TEXT("%.0f-%.0fX  ·  %d RD\n%.1f S RELOAD\n%s"), N.ScopeLo, N.ScopeHi, N.Rounds, N.ReloadSeconds, N.Cartridge.Name));
 			})
 		]);
 }

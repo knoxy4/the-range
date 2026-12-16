@@ -72,6 +72,8 @@ public:
 	virtual FString DeviceText() const { return FString(); }
 	/** Second line, the spotter's call under ow.Debug. */
 	FString LastCallText() const;
+	/** ow.LookDevCam is set: the camera sits off the eye (behind and over the rifle) for showcase frames. */
+	static bool LookDevCamOn();
 
 protected:
 	/** Per-seat setup once the camera exists. */
@@ -92,6 +94,8 @@ protected:
 	virtual float SwayScale() const { return 1.f; }
 
 	UStaticMeshComponent* MakeBox(const TCHAR* Name, USceneComponent* Parent, const FVector& Center, const FVector& Size, const FLinearColor& Color);
+	/** A cylinder along X from X0 to X1 (offset by At), Dia across. */
+	UStaticMeshComponent* MakeTube(const TCHAR* Name, USceneComponent* Parent, float X0, float X1, float Dia, const FLinearColor& Color, const FVector& At = FVector::ZeroVector);
 	FVector EyeLocation() const;
 	FRotator LookRotation() const { return FRotator(Pitch, Yaw, 0.f); }
 
@@ -172,6 +176,11 @@ private:
 	OverwatchLoadout::FLoadout LookLoadout;
 	UPROPERTY() TArray<TObjectPtr<UStaticMeshComponent>> RifleLook;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> LookOptic;
+	UPROPERTY() TObjectPtr<USceneComponent> LookScopeRoot;      // the code-built scope, where the optic's model is not in the project
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> LookBipod;      // the bipod in the hide; its feet stand on the rest below
+	UPROPERTY() TObjectPtr<UStaticMeshComponent> BipodRest;      // sandbag under the bipod's feet, sized to the pad each tick
+	/** Keep the bipod's feet on something: the rest's top follows the feet as the rifle tilts with the aim. */
+	void TickBipodRest();
 	FVector MuzzleLocal = FVector(103.f, 6.f, -8.f);   // rig space: where the blast and the kill-cam's muzzle are
 	uint32 KitRev = 0;
 	UFUNCTION(NetMulticast, Reliable) void MulticastShot(const FOverwatchShotReport& Report);
