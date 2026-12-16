@@ -10,8 +10,8 @@ One rifle, one spotting scope, one hide on a ridge, and steel 1000 to 1800 m dow
 ![Players](https://img.shields.io/badge/players-2_(or_solo)-c8a85a)
 ![Licence: Apache 2.0](https://img.shields.io/badge/licence-Apache_2.0_%2B_credited_assets-555)
 
-![Key art: a sniper and a spotter in a rock hide above a desert valley, a mud-brick compound far below](docs/img/key-art.jpg)
-<sub>Key art (it also hangs on the loadout screen's Intel tab). Not an in-engine frame: for those, see [Screenshots](#screenshots).</sub>
+![The valley from the hide, in the game: the wadi down the left, the track to the compound, the scoped rifle on its bipod](docs/img/hero.jpg)
+<sub>In the game, from the rifle seat with the HUD off. Code-built, no optional packs.</sub>
 
 </div>
 
@@ -57,7 +57,7 @@ It's a toy and a testbed, not a finished game. The interesting parts are the ext
 Reading the wind without a meter works the way it does outdoors: **mirage** (a heat boil past 300 m, scaled to the scope's field of view so it's a real angle, strongest on a calm noon), **flags and a windsock** at the hide, and **scrub that sways** in the session wind.
 
 ### The valley
-<img align="right" width="420" src="docs/img/intel-map.jpg" alt="Intel map: the hide at +200 m, range arcs at 1000/1200/1500/1800 m, the compound at 1500 m">
+<img align="right" width="420" src="docs/img/intel-map.jpg" alt="Intel map drawn to scale: the hide at +200 m, range rings at 500/1000/1200/1500/1800 m centred on it, the steel, the movers, the compound at 1480 m, the track and the wadi">
 
 There is **no level asset**. The game mode loads a stock engine template map, and `AOverwatchRange` builds everything at runtime from a seed, identically on host and client:
 
@@ -82,7 +82,7 @@ There is **no level asset**. The game mode loads a stock engine template map, an
 | Bodies | Human targets with layered anatomy. Two in three past 950 m stand behind a low sandbag berm. These need the mannequin or MetaHuman content (see below). |
 
 ### Loadout
-<img align="right" width="380" src="docs/img/spotter-kit.jpg" alt="Blender renders of the spotter kit: dope book, wind meter, sandbag, bipod, rangefinder, spotting scope">
+<img align="right" width="380" src="docs/img/spotter-kit.jpg" alt="Blender render of the spotter kit: the spotting scope on its tripod, dope book, wind meter, shooting bag, rangefinder">
 
 Press **L** to open a full Slate loadout screen with a lit 3D studio of the rifle. It has five tabs: **Rifle Rig**, **Wound Lab**, **Spotter**, **Ballistics** and **Intel**. It works with mouse, keyboard (Q/E, arrows, Enter, F, I, Esc) or gamepad.
 
@@ -109,16 +109,16 @@ Your build saves to `Saved/Overwatch/loadout.txt` as a plain-text record.
 
 ### The wound model, in x-ray
 
-A kill plays a bullet-cam. The body goes to x-ray 5 m before impact, and the round crawls through layered anatomy, tinting each structure as it reaches it. Then the body falls with the x-ray held. The round arrives with whatever energy the ballistics left it, and every centimetre of tissue spends some of that.
+A kill plays a bullet-cam. The body goes to x-ray 5 m before impact, and the round crawls through layered anatomy. Every structure on its path lights red-orange. Then the body falls with the x-ray held. The round arrives with whatever energy the ballistics left it, and every centimetre of tissue spends some of that.
 
 | | |
 |---|---|
-| ![Bullet-cam: the round entering the ribcage](docs/img/shot-bulletcam.jpg) | ![The round inside the chest, the structures it has passed tinted](docs/img/xray-wound.jpg) |
-| *Entry.* | *Inside. Each structure tints as the round reaches it.* |
-| ![The round leaving the back, bone fragments spraying off it](docs/img/xray-channel.jpg) | ![The body folding forward, still in x-ray](docs/img/xray-fall.jpg) |
-| *Exit through the back, 12 bone fragments.* | *The fall. The x-ray holds until the body stops.* |
+| ![Bullet-cam: the round at the ribcage, the structures on its path lit](docs/img/shot-bulletcam.jpg) | ![The round out through the back, the struck lung and liver lit](docs/img/xray-wound.jpg) |
+| *Entry. The path lights when the round is fired.* | *Through and out the back.* |
+| ![The channel after the round has gone, lung and liver lit along the track](docs/img/xray-channel.jpg) | ![The body folding forward, still in x-ray](docs/img/xray-fall.jpg) |
+| *The channel. The 12 bone fragments stay inside the chest.* | *The fall. The x-ray holds until the body stops.* |
 
-The last three frames are from one auto-test shot (`ow.AutoTest 1`, no wind, `ow.LookDev 1`, UE5 mannequin added locally). From the game's log for it: body at 450 m (491 m of flight path from the hide, 200 m up); 8.6 mm, 670 m/s and 4349 J at the skin; a 30 cm track with an 8 cm exit through the back; costal cartilages fractured, diaphragm perforated, liver torn, stomach perforated, aorta transected, L1 comminuted, 12 bone fragments. The Wound Lab tab in the loadout screen runs the same model on a gel block.
+All four frames are from one auto-test shot (`ow.AutoTest 1`, no wind, `ow.LookDev 1`, UE5 mannequin added locally). From the game's log for it: body at 450 m (491 m of flight path from the hide, 200 m up); 8.6 mm, 670 m/s and 4349 J at the skin; a 30 cm track with an 8 cm exit through the back; costal cartilages fractured, diaphragm perforated, liver torn, stomach perforated, aorta transected, L1 comminuted, 12 bone fragments. The Wound Lab tab in the loadout screen runs the same model on a gel block.
 
 The anatomy is layered meshes derived from **Z-Anatomy** (CC BY-SA). The cam's pacing, the x-ray distance and the effects are all console variables.
 
@@ -138,11 +138,8 @@ The host needs the game port (UDP 7777 by default) reachable by the other player
 
 These frames come from a fresh clone with **none of the optional packs** installed. The x-ray frames above add only the UE5 mannequin. This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
 
-![Behind the 5-25x scope: mil reticle on a plate, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
-<sub>Behind the glass. Elevation dialed (E +23.5), the mil reticle on a far plate, the turret caps bottom right and the dope strip under the glass.</sub>
-
-![The valley from the hide: wadi, dirt track, terraced walls, the rifle on its bipod](docs/img/shot-valley.jpg)
-<sub>The valley from the rifle seat, with no HUD. The wadi runs down the left, the track down the middle and the walls are cut into terraces.</sub>
+![Behind the 5-25x scope at 25x: the 1800 m plate under the crosshair, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
+<sub>Behind the glass at 25x. Elevation dialed to the dope strip's 1800 m value (E +23.2), the hi-vis plate under the crosshair, the turret tapes bottom right.</sub>
 
 ![Loadout screen, Rifle Rig tab](docs/img/shot-loadout.jpg)
 <sub>The loadout screen: rifle slots with callouts, the spotter station, the part grid and live rifle stats.</sub>
