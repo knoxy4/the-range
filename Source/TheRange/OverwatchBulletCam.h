@@ -44,6 +44,14 @@ public:
 
 	static bool Enabled();
 	static bool IsRunning(UWorld* World);
+	/**
+	 * Server: is this killing shot worth the full cam? ow.BulletCamGate 1 plays it for a vital or immediate kill, a shot past
+	 * ow.BulletCamMinRange, or the last body standing - and never twice inside ow.BulletCamCool seconds (the last body
+	 * ignores the cooldown). Routine kills apply at once and the game keeps moving. Records the play when it says yes.
+	 */
+	static bool Gate(UWorld* World, bool bVital, float RangeM, bool bLastStanding);
+	/** End the running cam now, on this machine: the world back to speed, the view back to the seat, the hit applied. */
+	static void Skip(UWorld* World);
 	static AOverwatchBulletCam* Start(UWorld* World, const FOverwatchBulletShot& Shot, APawn* ReturnTo);
 	/** Server: the hit to apply to Opp when its bullet-cam reaches the body. */
 	static void QueueHit(ARollOpp* Opp, const FHitResult& Hit, const FVector& Dir, int32 Caliber, float Damage);

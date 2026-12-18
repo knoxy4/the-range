@@ -146,6 +146,7 @@ namespace OverwatchBallistics
 
 	void SetWind(float SpeedMs, float DirDeg, float Gust) { GWindSpeed = SpeedMs; GWindDir = DirDeg; GWindGust = Gust; }
 	void GetWind(float& OutSpeedMs, float& OutDirDeg, float& OutGust) { OutSpeedMs = GWindSpeed; OutDirDeg = GWindDir; OutGust = GWindGust; }
+	float SpeedOfSound() { return FMath::Max(CvMach.GetValueOnAnyThread(), 1.f); }
 
 	FVector WindAt(const FVector& WorldCm, const FVector& OriginCm, const FVector& TargetDirXY)
 	{

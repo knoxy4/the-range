@@ -103,6 +103,9 @@ private:
 	bool bShown = false;
 	bool bBuilt = false;
 	bool bBuilding = false;
+	bool bUsed = false;   // a hit or a cam has needed this anatomy: a prewarm never takes it back
+	/** Drop the parts of a body that was only prewarmed (the glass moved on before a shot): one spare HD anatomy at a time. */
+	void ReleasePrewarm();
 	int32 BuildIdx = 0, BuildMissing = 0;
 	double BuildMs = 0.0;
 	bool Build(USkeletalMeshComponent* InBody);
