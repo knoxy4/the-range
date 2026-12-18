@@ -1,8 +1,9 @@
 @echo off
 rem Shared by solo/host/join.cmd: finds the engine and picks the scalability preset. Sets UE, PROJ, MODE and Q, or exits 1.
-rem Engine: %UE% if set, else the Epic launcher's registry entry for 5.8, else the default install path.
+rem Engine: %UE% if set, else the Epic launcher's registry entry for 5.8, else the launcher's install list, else the default path.
 if not "%UE%"=="" goto haveue
 for /f "tokens=2,*" %%A in ('reg query "HKLM\SOFTWARE\EpicGames\Unreal Engine\5.8" /v InstalledDirectory 2^>nul ^| find "InstalledDirectory"') do set "UE=%%B"
+if "%UE%"=="" for /f "usebackq delims=" %%A in (`powershell -NoProfile -Command "try { (Get-Content -Raw \"$env:ProgramData\Epic\UnrealEngineLauncher\LauncherInstalled.dat\" | ConvertFrom-Json).InstallationList | Where-Object { $_.AppName -eq 'UE_5.8' } | Select-Object -First 1 -ExpandProperty InstallLocation } catch {}"`) do set "UE=%%A"
 if "%UE%"=="" set "UE=C:\Program Files\Epic Games\UE_5.8"
 :haveue
 if not exist "%UE%\Engine\Binaries\Win64\UnrealEditor.exe" (
