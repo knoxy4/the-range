@@ -3,7 +3,7 @@
 #include "AssetRegistry/AssetRegistryModule.h"
 #include "Materials/Material.h"
 #include "Misc/PackageName.h"
-#include "TheRange.h"
+#include "TheRangeBake.h"
 #include "UObject/Package.h"
 #include "UObject/SavePackage.h"
 

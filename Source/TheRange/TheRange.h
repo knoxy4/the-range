@@ -16,9 +16,6 @@ UMaterialInterface* TheRangeOutlineMaterial();
 /** A game build's copy of a code-built material: /Game/Overwatch/Baked/<Name>, saved by -run=OverwatchBakeMaterials. Null if absent. */
 UMaterialInterface* TheRangeBakedMaterial(const TCHAR* Name);
 
-/** Every code-built material, built now, with the name its baked copy is saved under (the editor bake commandlet). */
-THERANGE_API void TheRangeCodeMaterials(TArray<TPair<FString, UMaterialInterface*>>& Out);
-
 /** Logs "What is missing, using Instead" once per What, at Display: optional content a fresh clone doesn't have. */
 void TheRangeMissingOnce(const FString& What, const TCHAR* Instead);
 

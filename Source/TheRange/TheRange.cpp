@@ -1,4 +1,5 @@
 #include "TheRange.h"
+#include "TheRangeBake.h"
 
 #include "Components/PrimitiveComponent.h"
 #include "HAL/IConsoleManager.h"
