@@ -62,7 +62,7 @@ namespace
 	TAutoConsoleVariable<float> CvMemReport(TEXT("ow.MemReportAt"), 0.f, TEXT("Seconds into the run to write a memreport -full (Saved/Profiling/MemReports); 0 = never."));
 	TAutoConsoleVariable<float> CvWallYaw(TEXT("ow.WallYaw"), 0.f, TEXT("Extra yaw on every wall piece, degrees (180 if the faces come in turned into the hill)."));
 	TAutoConsoleVariable<int32> CvFabWalls(TEXT("ow.FabWalls"), 0, TEXT("1 = scanned Fab cliffs, ledges and toe rocks set into the walls when they are in the project; 0 = none (ow.Walls keeps the built faces)."));
-	TAutoConsoleVariable<int32> CvWalls(TEXT("ow.Walls"), 1, TEXT("1 = set the sculpted rock-face meshes (Content/Overwatch/Walls) into the side and far walls; 0 = bare heightfield walls."));
+	TAutoConsoleVariable<int32> CvWalls(TEXT("ow.Walls"), 0, TEXT("1 = set the sculpted rock-face meshes (Content/Overwatch/Walls) into the side and far walls; 0 = bare heightfield walls. Off: on 2026-12-17 the 304 pieces drew as flat untextured slabs standing out of the cliffs; the eroded heightfield is the wall until they get their paint."));
 	TAutoConsoleVariable<FString> CvLookCam(TEXT("ow.LookCam"), TEXT(""), TEXT("Look-dev camera: 'x:y:z:pitch:yaw:fov' (metres, degrees) takes the local view from the seat; empty = the seat. For frames of places the rifle never faces."));
 	TAutoConsoleVariable<float> CvLookCamHold(TEXT("ow.LookCamHold"), 8.f, TEXT("Seconds each ow.LookCam shot is held when several are given ('|'-separated)."));
 	TAutoConsoleVariable<float> CvLookCamStart(TEXT("ow.LookCamStart"), 0.f, TEXT("Seconds after the valley is dressed before the first ow.LookCam shot of a sequence."));

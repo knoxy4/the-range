@@ -204,7 +204,7 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 | `ow.Hour` | 16.5 | Local solar time, 5-19. 16.5 is the hero hour: a low raking sun with the ground still hot enough to boil |
 | `ow.ExposureLock` / `ow.ExposureLevel` | 1 / 1.2 | Fixed exposure for the valley (0 = histogram auto-exposure) |
 | `ow.Erode` / `ow.ErodeTalus` / `ow.ErodeRain` | 1 / 55 / 0.5 | Weathers the side and far walls once at build: slump past the talus angle, rain-cut gullies, grit fans. The floor, lane, plates and compounds are untouched |
-| `ow.Walls` | 1 | Sets the sculpted rock-face meshes into the walls |
+| `ow.Walls` | 0 | Sets the sculpted rock-face meshes into the walls (off: they draw untextured until the cliff paint is fixed) |
 | `ow.BulletCamGate` | 1 | Bullet-cam only for vital or immediate kills, kills past `ow.BulletCamMinRange` (1000 m), or the last body standing, at most once per `ow.BulletCamCool` (20 s). 0 = every kill |
 | `ow.Debug` | 0 | Shows the last round's numbers on both screens (for validation) |
 | `ow.Trace` | 0 | Draws the flown path (development builds) |
