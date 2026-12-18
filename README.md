@@ -28,7 +28,7 @@ It's a toy and a testbed, not a finished game. The interesting parts are the ext
 ## How a shot goes
 
 1. **Spotter lases** the mark (LMB). The rangefinder reads line-of-sight range and, with the better unit, the angle. The call goes straight onto the sniper's glass, for example `SPOTTER: plate, 1213 m, -9 deg`.
-2. **Sniper dials** elevation on the turret in 0.1 mil clicks and holds the wind in the reticle. The dope card on the Ballistics tab has the drop for each plate line, and the cosine factor for the downhill angle.
+2. **Sniper dials** elevation on the turret in 0.1 mil clicks and holds the wind in the reticle. The dope card on the Ballistics tab gives the drop by horizontal range (a lased line-of-sight range times the cosine of the angle); from this hide that lands within 0.04 mil of the full downhill solution. The dope line on the glass is by line-of-sight range, labelled `DOPE (LOS m:mil)`.
 3. **Breath, press.** Space holds the breath (sway drops to a quarter for four seconds). The shot kicks the sight picture up about 4.5 mils, and a sprung, damped recoil brings it back. So the sniper loses the target at the moment of impact.
 4. **The spotter watches the trace and the splash.** That's why the job exists: by the time the round lands, the sniper's picture is still settling, and the spotter's never moved. Call the miss, the sniper dials, and you go again.
 
@@ -127,7 +127,7 @@ A listen server with two seats. The **first player in gets the rifle, the second
 
 ```
 host.cmd             :: you host and take the rifle
-join.cmd <host ip>   :: you join and take the spotting scope
+join.cmd <host ip>   :: you join and take the spotting scope (the host's LAN address)
 solo.cmd             :: rifle seat alone, debug readout on
 solo.cmd 2           :: spotter seat alone
 ```
@@ -139,7 +139,7 @@ The host needs the game port (UDP 7777 by default) reachable by the other player
 These frames come from a fresh clone with **none of the optional packs** installed. The x-ray frames above add only the UE5 mannequin. This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
 
 ![Behind the 5-25x scope at 25x: the 1800 m plate under the crosshair, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
-<sub>Behind the glass at 25x. Elevation dialed to the dope strip's 1800 m value (E +23.2), the hi-vis plate under the crosshair, the turret tapes bottom right.</sub>
+<sub>Behind the glass at 25x. Elevation dialed to the dope strip's 1800 m line-of-sight value (E +23.2; the 1800 m plate itself is 1811 m line of sight and wants E +23.5), the hi-vis plate under the crosshair, the turret tapes bottom right.</sub>
 
 ![Loadout screen, Rifle Rig tab](docs/img/shot-loadout.jpg)
 <sub>The loadout screen: rifle slots with callouts, the spotter station, the part grid and live rifle stats.</sub>
@@ -164,7 +164,9 @@ You need Unreal Engine 5.8 and Visual Studio 2022 with the C++ game workload. Yo
 
 1. Clone the repo with Git LFS installed (`git lfs install` first).
 2. Right-click `TheRange.uproject` and choose *Generate Visual Studio project files*. Then build `TheRangeEditor` (Development Editor, Win64), or just open the `.uproject` and let it compile.
-3. Run `solo.cmd` (rifle seat) or `solo.cmd 2` (spotter seat). For two players, one machine runs `host.cmd` and the other runs `join.cmd <host ip>`. If your engine isn't in the default path, set `UE` to it first.
+3. Run `solo.cmd` (rifle seat) or `solo.cmd 2` (spotter seat). For two players, one machine runs `host.cmd` and the other runs `join.cmd <host ip>` with the host's LAN address. The scripts find UE 5.8 from the Epic launcher's registry entry, then the default path; set `UE` to your engine folder if neither works. They run the full-quality "look" preset; `set OW_PRESET=play` first for the lighter "play" preset (about 30 fps at 1440p on an RTX 3080 with "look"). `solo.cmd` turns on the `ow.Debug` readout, which a testbed wants and a player doesn't.
+
+**A packaged build.** The game builds several materials in code at first use, which only the editor can do. Before packaging, run `UnrealEditor-Cmd.exe TheRange.uproject -run=OverwatchBakeMaterials` once: it saves those materials to `Content/Overwatch/Baked`, and a game build loads them from there. `Config/DefaultGame.ini` cooks `/Game/Overwatch` and `/Game/KotH` whole; add any optional pack folders you use the same way.
 
 Out of the box you get the valley, the plates and the ballistics. The human targets need the UE mannequin, and the full look needs the free packs listed in `FETCH_ASSETS.md`.
 

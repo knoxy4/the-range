@@ -1,5 +1,6 @@
 #include "OverwatchLoadoutStudio.h"
 
+#include "TheRange.h"
 #include "Components/PointLightComponent.h"
 #include "Components/RectLightComponent.h"
 #include "Components/SceneCaptureComponent2D.h"
@@ -35,6 +36,7 @@ namespace
 		if (Cached.IsValid()) { return Cached.Get(); }
 		UMaterial* M = NewObject<UMaterial>(GetTransientPackage(), TEXT("OwStudioPaint"), RF_Transient);
 		M->MaterialDomain = MD_Surface;
+		M->bUsedWithSkeletalMesh = true;   // TickRepaintOpps puts it on the opps' skeletal meshes: without the flag they drew the default material (600 warnings a run)
 		auto* Col = NewObject<UMaterialExpressionVectorParameter>(M); Col->ParameterName = TEXT("Color"); Col->DefaultValue = FLinearColor(0.5f, 0.5f, 0.5f);
 		auto* Rough = NewObject<UMaterialExpressionScalarParameter>(M); Rough->ParameterName = TEXT("Rough"); Rough->DefaultValue = 0.5f;
 		auto* Metal = NewObject<UMaterialExpressionScalarParameter>(M); Metal->ParameterName = TEXT("Metal"); Metal->DefaultValue = 0.f;
@@ -49,7 +51,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwStudioPaint"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 
@@ -732,3 +734,6 @@ void AOverwatchLoadoutStudio::TickThumbs()
 		return;
 	}
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwStudioPaint() { return StudioMaster(); }

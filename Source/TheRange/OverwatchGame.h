@@ -151,6 +151,9 @@ public:
 	/** The session wind, rolled by the server: mean m/s and the direction the air moves (world yaw). Gusts are computed from time on every machine. */
 	UPROPERTY(Replicated) float WindSpeed = 0.f;
 	UPROPERTY(Replicated) float WindDir = 90.f;
+	/** Per-zone roll, near / mid / far: speed multipliers and direction offsets in degrees. */
+	UPROPERTY(Replicated) FVector WindZoneMul = FVector(1.f, 1.f, 1.f);
+	UPROPERTY(Replicated) FVector WindZoneDir = FVector::ZeroVector;
 	float Gust() const;
 	/** The spotter's last call, for the sniper's glass. */
 	UPROPERTY(Replicated) FString SpotterCall;

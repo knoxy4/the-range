@@ -41,6 +41,14 @@ struct FOverwatchShotReport
 	UPROPERTY() float WoundCm = 30.f;
 	UPROPERTY() bool bExited = true;
 	UPROPERTY() TArray<int32> HitPieces;
+	// a body hit, for the client's own copy of that body (bodies build locally on every machine, by RangeId)
+	UPROPERTY() int32 OppId = -1;
+	UPROPERTY() FName OppBone;
+	UPROPERTY() int32 OppCaliber = 3;
+	UPROPERTY() float OppDamage = -1.f;
+	// bodies that heard the shot and move (RangeIds), and the seed that moves them the same way on every machine
+	UPROPERTY() TArray<int32> Spooked;
+	UPROPERTY() int32 SpookSeed = 0;
 };
 
 /**
@@ -90,6 +98,7 @@ protected:
 	void TickRepaintOpps();
 	TSet<TWeakObjectPtr<AActor>> Repainted;
 	float NextRepaint = 0.f;
+	float NextPrewarm = 0.f;   // anatomy prewarm for the body under the glass (perf audit PERF-2: 173 ms hitch at the cam's start)
 	/** Loadout: the breathing sway's scale for this seat (the rifle's support, optic and barrel). */
 	virtual float SwayScale() const { return 1.f; }
 
@@ -118,6 +127,7 @@ protected:
 	float SwayT = 0.f;
 	FVector2D Sway = FVector2D::ZeroVector; // mils
 	float BreathHold = 0.f;
+	float BreathRecover = 0.f;   // after a held breath: the sway comes back bigger and the next hold waits
 	float FocusCm = 0.f;                   // where the glass is focused (lags the centre of the view)
 	/** Scope optics on the local camera: rim fringe, vignette, focus depth of field (ow.ScopeCA, ow.ScopeFstop). */
 	void TickOptics(float Dt);
@@ -151,6 +161,9 @@ public:
 	uint8 MarkerKind = 0;
 	TArray<FString> Feed;        // kill-feed lines, newest last
 	TArray<float> FeedBorn;
+	/** Solo spotter (core-loop audit LOOP-1): with no player on the rifle, the server's own shooter takes the mark the spotter
+	 *  lased. It solves the range and angle and nothing else: the spotter reads the wind and lases the hold off the mark. */
+	static void AiRifleTake(UWorld* World, const FVector& Mark);
 	float ElevationMils() const { return ElevMils; }
 	float WindageMils() const { return WindMils; }
 	bool Chambered() const { return bChambered; }
@@ -159,6 +172,7 @@ public:
 protected:
 	virtual void SetupSeat() override;
 	virtual void TickSeat(float Dt, APlayerController* PC) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = Kit.ScopeLo; OutMax = Kit.ScopeHi; }
 	virtual float SwayScale() const override { return Kit.SwayMul; }
 
@@ -171,6 +185,9 @@ private:
 	UFUNCTION(Server, Reliable) void ServerLoadout(const FString& Record);
 	void ApplyKit(const OverwatchLoadout::FStats& In);
 	OverwatchLoadout::FStats Kit;
+	/** The build the server flies, out to the partner's machine so their copy of this rifle looks and sounds like it (CTL-5). */
+	UPROPERTY(ReplicatedUsing = OnRep_KitRecord) FString KitRecord;
+	UFUNCTION() void OnRep_KitRecord();
 	/** The rifle's look: the loadout screen's M700 and the parts picked there (Knox), rebuilt when the build changes. */
 	bool BuildRifleLook();
 	OverwatchLoadout::FLoadout LookLoadout;
@@ -207,6 +224,10 @@ private:
 	bool bPrevFire = false;
 	int32 AutoTestNext = 0;                 // ow.AutoTest: next plate to solve and shoot (server only)
 	float AutoTestAt = 0.f;
+	bool bAiRifle = false;                  // the solo spotter's shooter (server only, no controller)
+	float AiShotAt = 0.f;
+	FVector AiMark = FVector::ZeroVector;
+	int32 AiShots = 0;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Barrel;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BoltHandle;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flash;
@@ -233,7 +254,7 @@ protected:
 	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = OverwatchLoadout::CurrentStats().GlassLo; OutMax = OverwatchLoadout::CurrentStats().GlassHi; }
 
 private:
-	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call);
+	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call, FVector_NetQuantize Mark);
 	float LasedM = 0.f, LasedAngleDeg = 0.f, LaseShownUntil = 0.f;
 	bool bPrevLase = false;
 };

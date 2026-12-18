@@ -219,7 +219,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwAnatomyTissue"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 
@@ -680,3 +680,6 @@ void OverwatchAnatomyTickCam(UWorld* World)
 		GShown.RemoveAt(I);
 	}
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwAnatomyTissue() { return TissueMaster(); }

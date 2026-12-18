@@ -6,8 +6,9 @@ class UMaterialInterface;
 class UTexture;
 
 /**
- * OVERWATCH materials built in code at first use (the game runs from the editor binary, the same way ROLL builds its cabin
- * and hand materials). Nothing to resave, nothing in Content. Null outside WITH_EDITOR: callers fall back to ROLL's block master.
+ * OVERWATCH materials built in code at first use (the same way ROLL builds its cabin and hand materials). A game build can't
+ * build materials: it loads the copies -run=OverwatchBakeMaterials saved to /Game/Overwatch/Baked, or gets null and falls
+ * back to ROLL's block master.
  */
 namespace OverwatchMaterials
 {

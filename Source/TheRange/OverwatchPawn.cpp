@@ -20,6 +20,7 @@
 #include "RollOpp.h"
 #include "RollSfx.h"
 #include "OverwatchLoadoutStudio.h"
+#include "OverwatchLoadoutScreen.h"
 #include "OverwatchBulletCam.h"
 #include "OverwatchAnatomy.h"
 #include "OverwatchHdOpp.h"
@@ -38,7 +39,7 @@
 
 namespace
 {
-	TAutoConsoleVariable<float> CvScopeCa(TEXT("ow.ScopeCA"), 1.f, TEXT("Chromatic fringe toward the rim of the glass (0 = clean, 1 = a good mid-price scope)."));
+	TAutoConsoleVariable<float> CvScopeCa(TEXT("ow.ScopeCA"), 0.3f, TEXT("Chromatic fringe toward the rim of the rifle scope (0 = clean, 1 = a cheap scope; the spotting scope stays clean). 1 fringed every object hard in the 2026-12-18 captures."));
 	TAutoConsoleVariable<float> CvScopeFstop(TEXT("ow.ScopeFstop"), 2.8f, TEXT("Depth of field behind the glass as a camera f-stop (2.8 at 25x: sharp ~650-2100 m when focused at 1 km; 0 = everything sharp)."));
 	TAutoConsoleVariable<float> CvBaseFov(TEXT("ow.BaseFov"), 90.f, TEXT("Naked-eye horizontal field of view, degrees. The glass divides it by the magnification."));
 	TAutoConsoleVariable<float> CvSens(TEXT("ow.Sens"), 0.08f, TEXT("Mouse sensitivity, degrees per count at 1x; behind the glass it is divided by the magnification."));
@@ -47,7 +48,10 @@ namespace
 	TAutoConsoleVariable<float> CvRecoil(TEXT("ow.Recoil"), 4.5f, TEXT("Sight-picture jump on the shot, mils up (prone, bipod, brake: 3-6 is honest). The reason the spotter exists."));
 	TAutoConsoleVariable<float> CvRecoilK(TEXT("ow.RecoilK"), 160.f, TEXT("Recoil spring stiffness (1/s^2). Lower = slower return."));
 	TAutoConsoleVariable<float> CvRecoilZeta(TEXT("ow.RecoilZeta"), 0.55f, TEXT("Recoil damping ratio: <1 overshoots back through the target before settling."));
-	TAutoConsoleVariable<float> CvShotVol(TEXT("ow.ShotVol"), 1.f, TEXT("Report volume."));
+	TAutoConsoleVariable<float> CvShotVol(TEXT("ow.ShotVol"), 1.f, TEXT("Report volume (scaled by the loadout's loudness)."));
+	TAutoConsoleVariable<float> CvReportReach(TEXT("ow.ReportReach"), 2500.f, TEXT("Metres a bare .338's report carries to the bodies: the chance one hears it falls from loudness at the hide to 0 here (a suppressor cuts the loudness). 0 = bodies ignore the report."));
+	TAutoConsoleVariable<int32> CvAiRifle(TEXT("ow.AiRifle"), 1, TEXT("1 = with nobody on the rifle, each spotter lase gets a shot from the server's own shooter (solo spotter). 0 = off."));
+	TAutoConsoleVariable<float> CvCrackRadius(TEXT("ow.CrackRadius"), 40.f, TEXT("Metres from the impact inside which every living body hears the crack and moves. 0 = off."));
 	TAutoConsoleVariable<float> CvBolt(TEXT("ow.Bolt"), 0.9f, TEXT("Seconds to cycle the bolt."));
 	TAutoConsoleVariable<float> CvZero(TEXT("ow.Zero"), 100.f, TEXT("Zero range, metres."));
 	TAutoConsoleVariable<int32> CvTrace(TEXT("ow.Trace"), 0, TEXT("1 = draw the flown path for a few seconds (development builds)."));
@@ -100,7 +104,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwXrayGlass"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 }
@@ -249,17 +253,33 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 		if (bCam) { TickKillCamXray(); }
 		OverwatchAnatomyTickCam(GetWorld());   // HD anatomy in the glassed body while a cam runs, hidden after
 		if (!bCam && Now >= NextRepaint) { NextRepaint = Now + 1.f; TickRepaintOpps(); }
+		// The body under the glass gets its anatomy built in the background, a few parts a frame, so a killing round's cam
+		// doesn't build it all on the frame it starts. HD opps did this already; the mannequins didn't.
+		if (!bCam && bGlass && Camera && Now >= NextPrewarm)
+		{
+			NextPrewarm = Now + 0.25f;
+			const FVector Eye = Camera->GetComponentLocation(), Fwd = Camera->GetForwardVector();
+			const float Cone = FMath::Cos(FMath::DegreesToRadians(1.5f));
+			for (TActorIterator<ARollOpp> It(GetWorld()); It; ++It)
+			{
+				if (It->IsDead() || !It->GetMesh()) { continue; }
+				if (FVector::DotProduct((It->GetActorLocation() + FVector(0.f, 0.f, 120.f) - Eye).GetSafeNormal(), Fwd) > Cone) { UOverwatchAnatomyComponent::Prewarm(*It, It->GetMesh()); }
+			}
+		}
 		float Lo, Hi; MagRange(Lo, Hi);
 		Mag = FMath::Clamp(Mag, Lo, Hi);   // a new optic's range applies at once (a 7-35 opened at the old 5x)
 		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollUp)) { Mag = FMath::Clamp(Mag * 1.25f, Lo, Hi); }
 		if (PC->WasInputKeyJustPressed(EKeys::MouseScrollDown)) { Mag = FMath::Clamp(Mag / 1.25f, Lo, Hi); }
 
-		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) && BreathHold <= 0.f) { BreathHold = 4.f; }
-		BreathHold = FMath::Max(BreathHold - Dt, 0.f);
+		// A held breath costs one: 4 s steady, then 3 s of bigger sway before the next hold (fun-factor audit, 2026-12-18:
+		// tapping Space every 4 s made the sway disappear).
+		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) && BreathHold <= 0.f && BreathRecover <= 0.f) { BreathHold = 4.f; }
+		if (BreathHold > 0.f) { BreathHold = FMath::Max(BreathHold - Dt, 0.f); if (BreathHold <= 0.f) { BreathRecover = 3.f; } }
+		else { BreathRecover = FMath::Max(BreathRecover - Dt, 0.f); }
 
 		// Breathing: a slow figure-of-eight in mils, damped while the breath is held, gone with the glass down.
 		SwayT += Dt;
-		const float Amp = CvSway.GetValueOnGameThread() * SwayScale() * (BreathHold > 0.f ? 0.25f : 1.f);
+		const float Amp = CvSway.GetValueOnGameThread() * SwayScale() * (BreathHold > 0.f ? 0.25f : (BreathRecover > 0.f ? 1.5f : 1.f));
 		Sway = FVector2D(FMath::Sin(SwayT * 1.3f) * Amp * 0.7f, FMath::Sin(SwayT * 0.8f) * Amp);
 
 		if (Now >= NextLookSend)
@@ -308,7 +328,7 @@ void AOverwatchPawn::TickOptics(float Dt)
 	FPostProcessSettings& P = Camera->PostProcessSettings;
 	Camera->PostProcessBlendWeight = 1.f;
 	const float G = GlassT;
-	const float Ca = FMath::Max(CvScopeCa.GetValueOnGameThread(), 0.f);
+	const float Ca = Cast<AOverwatchSpotterPawn>(this) ? 0.f : FMath::Max(CvScopeCa.GetValueOnGameThread(), 0.f);   // spotting glass: clean
 	P.bOverride_SceneFringeIntensity = true; P.SceneFringeIntensity = FMath::Lerp(0.25f, 0.25f + 2.2f * Ca, G);
 	P.bOverride_VignetteIntensity = true; P.VignetteIntensity = FMath::Lerp(0.38f, 0.85f, G);
 
@@ -356,6 +376,12 @@ void AOverwatchSniperPawn::SetupSeat()
 	// The bolt handle, on the right of the receiver: it lifts, comes back, goes forward and drops on R.
 	BoltHandle = MakeBox(TEXT("BoltHandle"), Rig, FVector(4.f, 12.f, -9.f), FVector(2.5f, 9.f, 2.5f), GunColor);
 	LookLoadout = OverwatchLoadout::Current();
+	// the partner's rifle on this machine: the build the server sent, not this machine's own loadout file
+	OverwatchLoadout::FLoadout Sent;
+	FString Why;
+	const bool bSent = !IsLocallyControlled() && !KitRecord.IsEmpty() && OverwatchLoadout::FLoadout::Parse(KitRecord, Sent, Why);
+	if (bSent) { LookLoadout = Sent; }
+	if (HasAuthority() && IsLocallyControlled()) { KitRecord = LookLoadout.Dump(); }
 	if (!BuildRifleLook())
 	{
 		// the code-built rifle, where the real models aren't in the project
@@ -367,7 +393,24 @@ void AOverwatchSniperPawn::SetupSeat()
 		MakeBox(TEXT("Bipod"), Rig, FVector(70.f, 6.f, -20.f), FVector(3.f, 22.f, 22.f), GunColor);
 	}
 
-	ApplyKit(OverwatchLoadout::CurrentStats());
+	ApplyKit(bSent ? OverwatchLoadout::Rollup(Sent) : OverwatchLoadout::CurrentStats());
+}
+
+void AOverwatchSniperPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
+{
+	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
+	DOREPLIFETIME_CONDITION(AOverwatchSniperPawn, KitRecord, COND_SkipOwner);
+}
+
+void AOverwatchSniperPawn::OnRep_KitRecord()
+{
+	if (IsLocallyControlled() || !Rig) { return; }   // before SetupSeat: it reads KitRecord itself
+	OverwatchLoadout::FLoadout L;
+	FString Why;
+	if (!OverwatchLoadout::FLoadout::Parse(KitRecord, L, Why)) { UE_LOG(LogTheRange, Warning, TEXT("OW partner's loadout unreadable: %s"), *Why); return; }
+	LookLoadout = L;
+	BuildRifleLook();
+	ApplyKit(OverwatchLoadout::Rollup(L));
 }
 
 namespace
@@ -514,11 +557,13 @@ void AOverwatchSniperPawn::ApplyKit(const OverwatchLoadout::FStats& In)
 	DopeCard.Reset();
 	if (Kit.DopeLevel < 2) { return; }
 	const float HideM = GetActorLocation().Z * 0.01f;
+	// Rows are LINE-OF-SIGHT range (what the rangefinders read), to a mark on the valley floor; the plates are named by their
+	// horizontal range, so the 1000 m plate is about 1020 m on this card (audit DV-1: reading its row by name dialled 0.26 mil low).
 	const int32 Ranges[] = { 300, 400, 500, 600, 800, 1000, 1200, 1500, 1800 };
-	DopeCard = TEXT("DOPE ");
+	DopeCard = TEXT("DOPE (LOS m:mil) ");
 	for (int32 R : Ranges)
 	{
-		const float Angle = -FMath::RadiansToDegrees(FMath::Atan2(HideM, float(R)));
+		const float Angle = -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(HideM / float(R), -1.f, 1.f)));
 		float E = 0.f, T = 0.f, D = 0.f;
 		OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), float(R), Angle, E, T, D);
 		DopeCard += FString::Printf(TEXT(" %d:%.1f"), R, E);
@@ -533,6 +578,7 @@ void AOverwatchSniperPawn::ServerLoadout_Implementation(const FString& Record)
 	LookLoadout = L;
 	BuildRifleLook();
 	ApplyKit(OverwatchLoadout::Rollup(L));
+	KitRecord = Record;
 }
 
 bool AOverwatchPawn::LookDevCamOn() { return !CvLookDevCam.GetValueOnGameThread().TrimStartAndEnd().IsEmpty(); }
@@ -615,6 +661,7 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 		if (LookLoadout.Dump() != OverwatchLoadout::Current().Dump()) { LookLoadout = OverwatchLoadout::Current(); BuildRifleLook(); }
 		ApplyKit(OverwatchLoadout::CurrentStats());
 		if (!HasAuthority()) { ServerLoadout(OverwatchLoadout::Current().Dump()); }
+		else { KitRecord = OverwatchLoadout::Current().Dump(); }
 	}
 	// Recoil: an underdamped spring on the sight picture - the jump, then it swings back through the target and settles. The
 	// view carries it, so the splash is usually lost to the shooter. The rig has its own stiffer spring: back, up, muzzle rise.
@@ -672,17 +719,46 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 			for (const AOverwatchRange::FPlate& P : It->Plates())
 			{
 				if (P.RangeM != CvAimPlate.GetValueOnGameThread()) { continue; }
-				const FRotator To = (P.Center - EyeLocation()).Rotation();
+				const FVector ToPlate = P.Center - EyeLocation();
+				const FRotator To = ToPlate.Rotation();
 				Yaw = FRotator::NormalizeAxis(To.Yaw - GetActorRotation().Yaw);
 				Pitch = To.Pitch;
-				const float HideM = GetActorLocation().Z * 0.01f;
+				// the real eye-to-plate line of sight and angle, as AutoTest flies it (it was the plate's horizontal name: 0.28 mil low at 1800)
+				const float LosM = ToPlate.Size() * 0.01f;
+				const float AngleDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(ToPlate.Z / FMath::Max(ToPlate.Size(), 1.f), -1.f, 1.f)));
 				float E = 0.f, T = 0.f, D = 0.f;
-				OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), float(P.RangeM), -FMath::RadiansToDegrees(FMath::Atan2(HideM, float(P.RangeM))), E, T, D);
+				OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), LosM, AngleDeg, E, T, D);
 				ElevMils = FMath::RoundToFloat(E * 10.f) / 10.f;   // what the card says, to the click
 				WindMils = 0.f;
 				if (CvAimMag.GetValueOnGameThread() > 0.f) { float Lo, Hi; MagRange(Lo, Hi); Mag = FMath::Clamp(CvAimMag.GetValueOnGameThread(), Lo, Hi); }
 			}
 			break;
+		}
+	}
+	// The solo spotter's shooter: dial the lased range and angle (a tenth of a mil of reading error either way), hold
+	// spin drift, no wind, and send. The look follows the mark so the spotter sees the barrel come onto it.
+	if (bAiRifle && HasAuthority() && AiShotAt > 0.f)
+	{
+		const float Now = GetWorld()->GetTimeSeconds();
+		const FVector Eye = EyeLocation();
+		const FVector To = AiMark - Eye;
+		const FRotator Look = To.Rotation();
+		RepYaw = Yaw = FRotator::NormalizeAxis(Look.Yaw - GetActorRotation().Yaw);
+		RepPitch = Pitch = Look.Pitch;
+		if (Now >= AiShotAt && Now >= BoltBusyUntil && !AOverwatchBulletCam::IsRunning(GetWorld()) && !ARollKillCam::IsRunning(GetWorld()))
+		{
+			AiShotAt = 0.f;
+			const float LosM = To.Size() * 0.01f;
+			const float AngleDeg = FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(To.Z / FMath::Max(To.Size(), 1.f), -1.f, 1.f)));
+			float Elev = 0.f, Tof = 0.f, Drift = 0.f;
+			OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), LosM, AngleDeg, Elev, Tof, Drift);
+			FRandomStream Err(1013 * ++AiShots);
+			ElevMils = FMath::RoundToFloat((Elev + Err.FRandRange(-0.1f, 0.1f)) * 10.f) * 0.1f;
+			WindMils = FMath::RoundToFloat(-Drift * 10.f) * 0.1f;
+			FRotator Los = Look; Los.Pitch += (ZeroMils + ElevMils) * MilToDeg; Los.Yaw += WindMils * MilToDeg;
+			UE_LOG(LogTheRange, Display, TEXT("OW solo spotter: shooter sends at %.0f m LOS, E %+.1f W %+.1f"), LosM, ElevMils, WindMils);
+			BoltBusyUntil = Now + FMath::Max(CvBolt.GetValueOnGameThread(), 0.2f) + 1.f;
+			ServerFire_Implementation(Eye, Los.Vector());
 		}
 	}
 	// Validation: solve each plate from the eye and fire the solution. A hit inside the plate means the solver and the flight agree.
@@ -691,7 +767,14 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 		const float Now = GetWorld()->GetTimeSeconds();
 		AOverwatchRange* Range = nullptr;
 		for (TActorIterator<AOverwatchRange> It(GetWorld()); It; ++It) { Range = *It; break; }
-		if (AutoTestAt <= 0.f) { AutoTestAt = Now + 3.f; }
+		if (AutoTestAt <= 0.f)
+		{
+			AutoTestAt = Now + 3.f;
+			// AutoTest validates the solver against the flight with no wind: its solutions hold spin drift only, so a rolled
+			// session wind made every round miss (audit DV-6, 0/5 at 6.5 m/s). Calm the air for the run.
+			if (IConsoleVariable* W = IConsoleManager::Get().FindConsoleVariable(TEXT("ow.Wind"))) { W->Set(0.f, ECVF_SetByCode); }
+			UE_LOG(LogTheRange, Display, TEXT("OW autotest: wind forced to 0 (ow.Wind) for the validation run."));
+		}
 		if (Range && AutoTestNext < Range->Plates().Num() && Now >= AutoTestAt)
 		{
 			const AOverwatchRange::FPlate& P = Range->Plates()[AutoTestNext];
@@ -738,6 +821,7 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 				OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), LosM, AngleDeg, Elev, Tof, Drift);
 				FRotator Los = To.Rotation(); Los.Pitch += (ZeroMils + Elev) * MilToDeg; Los.Yaw -= Drift * MilToDeg;
 				UE_LOG(LogTheRange, Display, TEXT("OW autotest: body at %.0f m, solve E %.2f"), LosM, Elev);
+				ElevMils = Elev; WindMils = -Drift;   // the turrets and the shot log show the dial it fired (it kept the 1800 m dial)
 				bChambered = true;
 				ServerFire(Eye, Los.Vector());
 			}
@@ -747,6 +831,8 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 	}
 
 	if (!IsLocallyControlled() || !PC) { return; }
+	// While a cam runs the rifle is off your shoulder: no fire, bolt, dial or lase (a click during the cam fired blind).
+	if (ARollKillCam::IsRunning(GetWorld()) || AOverwatchBulletCam::IsRunning(GetWorld())) { bPrevFire = PC->IsInputKeyDown(EKeys::LeftMouseButton); return; }
 	const float Now = GetWorld()->GetTimeSeconds();
 	const float Click = PC->IsInputKeyDown(EKeys::LeftShift) ? 1.f : 0.1f;
 	bool bClicked = false;
@@ -894,6 +980,12 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 				KillCam->OfferShot(this, Opp, CamHit, Origin, MuzzleWorld, R.ImpactDir, Caliber, TEXT("Mk 22 .338 NM"), Wound, Anat.Num(), false);
 			}
 			else { Opp->TakeHit(R.Hit, R.ImpactDir, Caliber); }
+			// the client's copy of this body takes the same round (bodies build locally on every machine)
+			Rep.OppId = Opp->RangeId;
+			Rep.OppBone = R.Hit.BoneName;
+			Rep.OppCaliber = Caliber;
+			Rep.OppDamage = Rep.bCam ? Wound.Damage : -1.f;   // the cam's kill applies ROLL's wound damage; otherwise the region's
+			Rep.Dir = R.ImpactDir;
 			const FString Bone = R.Hit.BoneName.ToString().ToLower();
 			const bool bHead = Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
 			Rep.bTarget = true;
@@ -948,10 +1040,35 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 				if (FMath::Abs(DzCm) >= 15.f) { Call += FString::Printf(TEXT("%s %.1f m"), DzCm < 0.f ? TEXT("LOW") : TEXT("HIGH"), FMath::Abs(DzCm) * 0.01f); }
 				if (FMath::Abs(DyCm) >= 15.f) { Call += FString::Printf(TEXT("%s%s %.1f m"), Call.IsEmpty() ? TEXT("") : TEXT("  "), DyCm < 0.f ? TEXT("LEFT") : TEXT("RIGHT"), FMath::Abs(DyCm) * 0.01f); }
 				if (Call.IsEmpty()) { Call = TEXT("CLOSE"); }
-				Call += FString::Printf(TEXT("   dial E %+.1f  W %+.1f"), UpMil, RightMil);
+				// The correction is the spotter's job (fun-factor audit, 2026-12-18): the mils show only with ow.Debug on.
+				static IConsoleVariable* Dbg = IConsoleManager::Get().FindConsoleVariable(TEXT("ow.Debug"));
+				if (Dbg && Dbg->GetInt() != 0) { Call += FString::Printf(TEXT("   dial E %+.1f  W %+.1f"), UpMil, RightMil); }
 				Rep.Label = Call;
 				Rep.HitKind = uint8(EOverwatchHitKind::Dirt);
 			}
+		}
+	}
+
+	// Who heard it (controls audit CTL-1, fun-factor FUN-2: the suppressor and "a miss gives you away" did nothing). The crack
+	// near the impact moves everyone there; the report from the hide carries by the loadout's loudness and falls off with range.
+	{
+		AOverwatchGameState* Gs = World->GetGameState<AOverwatchGameState>();
+		Rep.SpookSeed = 7919 * ((Gs ? Gs->RoundsFired : 0) + 1);
+		FRandomStream Hear(Rep.SpookSeed);
+		const float Crack = CvCrackRadius.GetValueOnGameThread() * 100.f;
+		const float Reach = CvReportReach.GetValueOnGameThread() * 100.f;
+		const ARollOpp* Struck = R.bHit ? Cast<ARollOpp>(R.Hit.GetActor()) : nullptr;
+		for (TActorIterator<ARollOpp> It(World); It; ++It)
+		{
+			if (It->RangeId < 0 || It->IsDead() || *It == Struck) { continue; }
+			const FVector At = It->GetActorLocation();
+			bool bHeard = R.bHit && Crack > 0.f && FVector::Dist(At, R.ImpactCm) < Crack;
+			if (!bHeard && Reach > 0.f)
+			{
+				const float P = Kit.Loudness * FMath::Clamp(1.f - FVector::Dist2D(At, FVector(Origin)) / Reach, 0.f, 1.f);
+				bHeard = Hear.FRand() < P;
+			}
+			if (bHeard) { Rep.Spooked.Add(It->RangeId); }
 		}
 	}
 
@@ -961,6 +1078,7 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 		GS->LastTof = Rep.TimeOfFlight;
 		GS->LastRangeM = Rep.RangeM;
 		GS->Score += Rep.Score;
+		GS->ForceNetUpdate();   // the client's score lagged the host's by seconds (two-seat run, 2026-12-18)
 		if (Rep.Plate >= 0)
 		{
 			GS->PlateHits++;
@@ -992,6 +1110,46 @@ void AOverwatchSniperPawn::MulticastShot_Implementation(const FOverwatchShotRepo
 
 void AOverwatchSniperPawn::PlayShot(const FOverwatchShotReport& Report)
 {
+	UWorld* World = GetWorld();
+	// A client's own copy of the body the server hit takes the same round: the wound marks and the hit, or, for a killing
+	// round, the hit queued for the cam's impact beat like the server's.
+	ARollOpp* LocalOpp = nullptr;
+	if (!HasAuthority() && Report.OppId >= 0)
+	{
+		LocalOpp = ARollOpp::FindRangeOpp(World, Report.OppId);
+		if (LocalOpp && !LocalOpp->IsDead())
+		{
+			FHitResult H(LocalOpp, LocalOpp->GetMesh(), Report.Impact, Report.Normal);
+			H.ImpactPoint = Report.Impact;
+			H.BoneName = Report.OppBone;
+			H.TraceStart = Report.Origin;
+			H.Distance = FVector::Dist(FVector(Report.Origin), FVector(Report.Impact));
+			H.bBlockingHit = true;
+			const FVector Dir = FVector(Report.Dir);
+			if (UOverwatchAnatomyComponent* A = UOverwatchAnatomyComponent::Ensure(LocalOpp, LocalOpp->GetMesh()))
+			{
+				float BodyCm = 30.f;
+				FHitResult Back;
+				const FCollisionQueryParams Bq(SCENE_QUERY_STAT(OwWoundHullClient), false);
+				if (LocalOpp->GetMesh()->LineTraceComponent(Back, H.ImpactPoint + Dir * 120.f, H.ImpactPoint + Dir * 2.f, Bq)) { BodyCm = FVector::Dist(H.ImpactPoint, Back.ImpactPoint); }
+				OverwatchWound::FProfile Wp;
+				if (OverwatchWound::Evaluate(A, H.ImpactPoint, Dir, BodyCm, OverwatchWound::RoundFor(Report.ImpactSpeed, int32(Kit.Bullet)), Wp))
+				{
+					OverwatchWound::Remember(LocalOpp, Wp);
+					AOverwatchWoundFx::Spawn(LocalOpp, Wp);
+					UOverwatchHdOppComponent::MarkWound(LocalOpp, H, Dir, Wp.bExit, Wp.TrackCm, Wp.YawOnsetCm >= 0.f, 8.6f);
+				}
+			}
+			if (Report.bCam) { AOverwatchBulletCam::QueueHit(LocalOpp, H, Dir, Report.OppCaliber, Report.OppDamage); }
+			else { LocalOpp->TakeHit(H, Dir, Report.OppCaliber, Report.OppDamage); }
+		}
+	}
+	// Bodies that heard it move, the same way on every machine.
+	for (int32 I = 0; I < Report.Spooked.Num(); ++I)
+	{
+		if (ARollOpp* O = ARollOpp::FindRangeOpp(World, Report.Spooked[I])) { O->Spook(FVector(Report.Impact), Report.SpookSeed + Report.Spooked[I] * 31); }
+	}
+
 	// A killing round on a body: the bullet-cam, on every machine, back to whoever this machine plays as.
 	if (Report.bCam)
 	{
@@ -999,12 +1157,14 @@ void AOverwatchSniperPawn::PlayShot(const FOverwatchShotReport& Report)
 		for (const FVector_NetQuantize& P : Report.Path) { B.Path.Add(P); }
 		B.Impact = Report.Impact;
 		B.Dir = Report.Dir;
-		B.Opp = Cast<ARollOpp>(Report.CamOpp.Get());
+		B.Opp = HasAuthority() ? Cast<ARollOpp>(Report.CamOpp.Get()) : LocalOpp;
 		B.HitPieces = Report.HitPieces;
 		B.WoundCm = Report.WoundCm;
 		B.bExited = Report.bExited;
 		APlayerController* PC = GetWorld()->GetFirstPlayerController();
-		if (!AOverwatchBulletCam::Start(GetWorld(), B, PC ? PC->GetPawn() : nullptr) && HasAuthority()) { AOverwatchBulletCam::FlushQueued(B.Opp.Get()); }
+		// no body on this machine (the client before bodies replicated, or one already gone): no cam, the hit still lands
+		const bool bStarted = B.Opp.Get() && !SOverwatchLoadout::IsOpen() && AOverwatchBulletCam::Start(GetWorld(), B, PC ? PC->GetPawn() : nullptr);
+		if (!bStarted && B.Opp.Get()) { AOverwatchBulletCam::FlushQueued(B.Opp.Get()); }
 	}
 	// The blast at the brake, on every client, from this pawn's own rig so the partner sees it where the barrel is.
 	if (AOverwatchFx* Fx = AOverwatchFx::Get(GetWorld()))
@@ -1013,7 +1173,7 @@ void AOverwatchSniperPawn::PlayShot(const FOverwatchShotReport& Report)
 		Fx->MuzzleBlast(H.TransformPosition(MuzzleLocal), H.GetUnitAxis(EAxis::X), H.GetUnitAxis(EAxis::Y));
 	}
 	// The report: the AK clip pitched down is the nearest thing on disk to a braked .338 at the shooter's ear.
-	if (Sfx) { Sfx->Play(TEXT("ak"), CvShotVol.GetValueOnGameThread(), 0.03f, nullptr, 0.66f); }
+	if (Sfx) { Sfx->Play(TEXT("ak"), CvShotVol.GetValueOnGameThread() * FMath::Lerp(0.3f, 1.f, FMath::Clamp(Kit.Loudness, 0.f, 1.f)), 0.03f, nullptr, 0.66f); }
 
 #if ENABLE_DRAW_DEBUG
 	if (CvTrace.GetValueOnGameThread() != 0)
@@ -1034,11 +1194,12 @@ void AOverwatchSniperPawn::OnRoundLanded(FOverwatchShotReport Report)
 	if (!World) { return; }
 	FVector RoundDir = FVector::ForwardVector;
 	if (Report.Path.Num() >= 2) { RoundDir = (FVector(Report.Path.Last()) - FVector(Report.Path[Report.Path.Num() - 2])).GetSafeNormal(); }
-	if (!Report.bTarget) { if (AOverwatchFx* Fx = AOverwatchFx::Get(World)) { Fx->Impact(Report.Impact, Report.Normal, RoundDir, Report.Plate >= 0); } }
+	if (!Report.bTarget) { if (AOverwatchFx* Fx = AOverwatchFx::Get(World)) { Fx->Impact(Report.Impact, Report.Normal, RoundDir, Report.Plate >= 0, Kit.Bullet == OverwatchLoadout::EBullet::Incendiary); } }
 
 	const EOverwatchHitKind K = EOverwatchHitKind(Report.HitKind);
 	const float Now = World->GetTimeSeconds();
-	const float SoundDelay = Report.RangeM / 340.f;   // what happened out there reaches the hide at the speed of sound
+	// what happened out there reaches the hide at the speed of sound, along the slant from the impact to the hide (CLK-2)
+	const float SoundDelay = FVector::Dist(FVector(Report.Origin), FVector(Report.Impact)) * 0.01f / OverwatchBallistics::SpeedOfSound();
 
 	// The spotter's call on a near miss: a grey pop at the splash, nothing else.
 	if (K == EOverwatchHitKind::Dirt && !Report.Label.IsEmpty())
@@ -1075,13 +1236,40 @@ void AOverwatchSniperPawn::OnRoundLanded(FOverwatchShotReport Report)
 
 // ----------------------------------------------------------------------------------------------------------------- spotter
 
-void AOverwatchSpotterPawn::ServerCall_Implementation(const FString& Call)
+void AOverwatchSpotterPawn::ServerCall_Implementation(const FString& Call, FVector_NetQuantize Mark)
 {
 	if (AOverwatchGameState* GS = GetWorld()->GetGameState<AOverwatchGameState>())
 	{
 		GS->SpotterCall = Call;
 		GS->SpotterCallAt = GS->GetServerWorldTimeSeconds();
+		GS->ForceNetUpdate();
 	}
+	AOverwatchSniperPawn::AiRifleTake(GetWorld(), Mark);
+}
+
+void AOverwatchSniperPawn::AiRifleTake(UWorld* World, const FVector& Mark)
+{
+	if (!World || World->GetNetMode() == NM_Client || CvAiRifle.GetValueOnGameThread() == 0) { return; }
+	AOverwatchSniperPawn* Ai = nullptr;
+	for (TActorIterator<AOverwatchSniperPawn> It(World); It; ++It)
+	{
+		if (Cast<APlayerController>(It->GetController())) { return; }   // a player has the rifle
+		if (It->bAiRifle) { Ai = *It; }
+	}
+	if (!Ai)
+	{
+		AOverwatchRange* Range = nullptr;
+		for (TActorIterator<AOverwatchRange> It(World); It; ++It) { Range = *It; break; }
+		if (!Range) { return; }
+		FActorSpawnParameters Sp;
+		Sp.SpawnCollisionHandlingOverride = ESpawnActorCollisionHandlingMethod::AlwaysSpawn;
+		Ai = World->SpawnActor<AOverwatchSniperPawn>(AOverwatchSniperPawn::StaticClass(), FTransform(FRotator::ZeroRotator, Range->SeatLocation(EOverwatchRole::Sniper)), Sp);
+		if (!Ai) { return; }
+		Ai->bAiRifle = true;
+		UE_LOG(LogTheRange, Display, TEXT("OW solo spotter: a shooter takes the rifle (ow.AiRifle). Lase the hold: it dials the range you lase and holds nothing for wind."));
+	}
+	Ai->AiMark = Mark;
+	Ai->AiShotAt = World->GetTimeSeconds() + FMath::FRandRange(2.5f, 4.f);   // the shooter settles on the call
 }
 
 AOverwatchSpotterPawn::AOverwatchSpotterPawn()
@@ -1106,9 +1294,9 @@ FString AOverwatchSpotterPawn::DeviceText() const
 	FString Wind;
 	if (Kit.bWindMeter)
 	{
-		float Speed = 0.f, Dir = 0.f, Gust = 1.f;
-		OverwatchBallistics::GetWind(Speed, Dir, Gust);
-		Wind = FString::Printf(TEXT("   WIND %.1f m/s to %03.0f"), Speed * Gust, FRotator::ClampAxis(Dir));
+		float Speed = 0.f, Dir = 0.f;
+		OverwatchBallistics::ZoneWind(0.f, Speed, Dir);   // the hide's zone only: downrange is still a read
+		Wind = FString::Printf(TEXT("   WIND %.1f m/s to %03.0f"), Speed, FRotator::ClampAxis(Dir));
 	}
 	if (Now < LaseShownUntil)
 	{
@@ -1124,6 +1312,7 @@ void AOverwatchSpotterPawn::TickSeat(float Dt, APlayerController* PC)
 	if (Camera) { Camera->SetRelativeRotation(FRotator(Sway.Y * MilToDeg * 0.5f, Sway.X * MilToDeg * 0.5f, 0.f)); }
 	if (!IsLocallyControlled() || !PC) { return; }
 	const bool bLase = PC->IsInputKeyDown(EKeys::LeftMouseButton);
+	if (ARollKillCam::IsRunning(GetWorld()) || AOverwatchBulletCam::IsRunning(GetWorld())) { bPrevLase = bLase; return; }
 	if (bLase && !bPrevLase)
 	{
 		const FVector From = EyeLocation();
@@ -1145,7 +1334,7 @@ void AOverwatchSpotterPawn::TickSeat(float Dt, APlayerController* PC)
 				switch (T->GetKind()) { case EOverwatchTargetKind::Gong: What = TEXT("gong"); break; case EOverwatchTargetKind::Mover: What = TEXT("mover"); break; case EOverwatchTargetKind::Bottle: What = TEXT("bottle"); break; case EOverwatchTargetKind::Jug: What = TEXT("jug"); break; case EOverwatchTargetKind::Rabbit: What = TEXT("rabbit"); break; default: What = TEXT("target"); break; }
 			}
 			else if (Hit.GetComponent() && Hit.GetComponent()->GetName().StartsWith(TEXT("Plate"))) { What = TEXT("plate"); }
-			ServerCall(FString::Printf(TEXT("%s, %.0f m, %+.0f deg"), *What, LasedM, LasedAngleDeg));
+			ServerCall(FString::Printf(TEXT("%s, %.0f m, %+.0f deg"), *What, LasedM, LasedAngleDeg), Hit.ImpactPoint);
 		}
 		else
 		{
@@ -1213,3 +1402,6 @@ void AOverwatchPawn::TickRepaintOpps()
 		}
 	}
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwXrayGlass() { return OwXrayGlass(); }

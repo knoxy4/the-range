@@ -75,9 +75,9 @@ namespace OverwatchLoadout
 			C.Add(Ammo(TEXT("ammo_sub"), TEXT(".338 SUBSONIC 300 GR"), TEXT("No crack downrange. With the can it is near silent. Huge drop: a short-range tool."), 300.f, 320.f, 0.40f, 1.8f, 0.4f));
 			// Bullet construction: the Wound Lab's rounds. Level is the EBullet.
 			C.Add(Gear(TEXT("bullet_ball"), ESlot::Bullet, TEXT("BALL"), TEXT("A full metal jacket. Straight through soft targets, and it keeps going."), E::Round, int32(EBullet::Ball), 0.f, 0.f, true));
-			C.Add(Gear(TEXT("bullet_ap"), ESlot::Bullet, TEXT("ARMOR PIERCING"), TEXT("A hard core. Gets through cover; leaves a narrow channel in soft targets."), E::Round, int32(EBullet::ArmorPiercing)));
-			C.Add(Gear(TEXT("bullet_hp"), ESlot::Bullet, TEXT("HOLLOW POINT"), TEXT("Opens up and spends everything early. Big cavity, rarely exits, poor against cover."), E::Round, int32(EBullet::HollowPoint)));
-			C.Add(Gear(TEXT("bullet_frangible"), ESlot::Bullet, TEXT("FRANGIBLE"), TEXT("Breaks apart on anything hard. No over-penetration, no cover defeat."), E::Round, int32(EBullet::Frangible)));
+			C.Add(Gear(TEXT("bullet_ap"), ESlot::Bullet, TEXT("ARMOR PIERCING"), TEXT("A hard core. Leaves a narrow channel in soft targets. Its cover defeat shows in the Wound Lab; in the valley, cover still stops it."), E::Round, int32(EBullet::ArmorPiercing)));
+			C.Add(Gear(TEXT("bullet_hp"), ESlot::Bullet, TEXT("HOLLOW POINT"), TEXT("Opens up and spends everything early. Big cavity, rarely exits (Wound Lab)."), E::Round, int32(EBullet::HollowPoint)));
+			C.Add(Gear(TEXT("bullet_frangible"), ESlot::Bullet, TEXT("FRANGIBLE"), TEXT("Breaks apart on anything hard. No over-penetration (Wound Lab)."), E::Round, int32(EBullet::Frangible)));
 			C.Add(Gear(TEXT("bullet_incendiary"), ESlot::Bullet, TEXT("INCENDIARY"), TEXT("Flashes on the first hard thing it meets: the spotter sees the strike at any range."), E::Round, int32(EBullet::Incendiary)));
 			// Spotter station
 			C.Add(Gear(TEXT("glass_15_45"), ESlot::Glass, TEXT("15-45X SPOTTING SCOPE"), TEXT("Wide field for finding movement; less to read splash with."), E::Spotting, 0, 15.f, 45.f));

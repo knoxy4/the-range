@@ -7,17 +7,20 @@ DECLARE_LOG_CATEGORY_EXTERN(LogTheRange, Log, All);
 class UMaterialInterface;
 class UPrimitiveComponent;
 
-/** The KotH toon surface (/Game/KotH/M_KotH_Toon) when ss.Toon is on and the asset exists, else Fallback. Read at spawn. */
+/** The KotH toon surface (/Game/KotH/M_KotH_Toon) when roll.Toon is on and the asset exists, else Fallback. Read at spawn. */
 UMaterialInterface* TheRangeSurfaceMaterial(UMaterialInterface* Fallback);
 
-/** The KotH ink/sky post-process material, or null if it hasn't been built (run -run=SwingShiftLook). */
+/** The KotH ink/sky post-process material (Content/KotH/M_KotH_Outline), or null if it is missing. */
 UMaterialInterface* TheRangeOutlineMaterial();
 
-/** ss.Shapes: shaped machine and yard props instead of greybox cubes. Read at spawn / reset. */
-bool TheRangeShapesOn();
+/** A game build's copy of a code-built material: /Game/Overwatch/Baked/<Name>, saved by -run=OverwatchBakeMaterials. Null if absent. */
+UMaterialInterface* TheRangeBakedMaterial(const TCHAR* Name);
 
-/** ss.ShapeCollision (machine only): shapes collide as drawn (convex hulls from their outlines); 0 = boxes collide, shapes are paint. Read at spawn. */
-bool TheRangeShapeCollisionOn();
+/** Every code-built material, built now, with the name its baked copy is saved under (the editor bake commandlet). */
+THERANGE_API void TheRangeCodeMaterials(TArray<TPair<FString, UMaterialInterface*>>& Out);
+
+/** Logs "What is missing, using Instead" once per What, at Display: optional content a fresh clone doesn't have. */
+void TheRangeMissingOnce(const FString& What, const TCHAR* Instead);
 
 /** Stamps a custom-stencil ID on a component so the ink pass outlines it as its own object. */
 void TheRangeInkId(UPrimitiveComponent* Component);

@@ -30,7 +30,7 @@ public:
 	/** The shot leaves the brake: flash cards and light, muzzle smoke forward and to both sides, the dust the blast lifts off the ground. */
 	void MuzzleBlast(const FVector& Muzzle, const FVector& Dir, const FVector& Right);
 	/** The round arrives: thrown dirt and a hanging cloud, or sparks and a grey puff off steel. */
-	void Impact(const FVector& At, const FVector& Normal, const FVector& RoundDir, bool bSteel);
+	void Impact(const FVector& At, const FVector& Normal, const FVector& RoundDir, bool bSteel, bool bIncendiary = false);
 	/** The bolt comes back: a .338 case out of the port. Local physics, not replicated. */
 	void Brass(const FVector& Port, const FRotator& Rot, const FVector& Velocity);
 	/** A 2-liter takes a round: a fan of spray along the round's line, a mist that hangs. */

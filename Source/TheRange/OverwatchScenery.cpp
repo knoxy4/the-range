@@ -758,7 +758,7 @@ void AOverwatchRange::Dress()
 		auto Vehicle = [&](const TCHAR* Asset, const FVector& At, float Yaw)
 		{
 			UObject* O = LoadObject<UObject>(nullptr, Asset);
-			if (!O) { UE_LOG(LogTheRange, Warning, TEXT("OW scenery: vehicle %s missing."), Asset); return; }
+			if (!O) { TheRangeMissingOnce(FString::Printf(TEXT("vehicle %s"), Asset), TEXT("nothing")); return; }
 			const FTransform T(FRotator(0.f, Yaw, 0.f), At);
 			if (UStaticMesh* SM = Cast<UStaticMesh>(O))
 			{
