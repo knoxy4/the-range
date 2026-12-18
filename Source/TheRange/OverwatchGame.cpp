@@ -31,7 +31,7 @@
 
 namespace
 {
-	TAutoConsoleVariable<int32> CvRole(TEXT("ow.Role"), 0, TEXT("Force the seat for every player: 0 = first in shoots, second spots; 1 = sniper; 2 = spotter."));
+	TAutoConsoleVariable<int32> CvRole(TEXT("ow.Role"), 0, TEXT("Force the host's own seat: 0 = first in shoots, second spots; 1 = sniper; 2 = spotter. Whoever joins takes the other seat."));
 	TAutoConsoleVariable<float> CvHideZ(TEXT("ow.HideZ"), 20000.f, TEXT("Height of the hide above the valley floor, cm (200 m = 11 deg down at 1000 m, 6 deg at 1800 m)."));
 	TAutoConsoleVariable<int32> CvSeed(TEXT("ow.Seed"), 1337, TEXT("Valley noise seed. Must match on host and client (it is the same build; it does)."));
 	TAutoConsoleVariable<int32> CvDebug(TEXT("ow.Debug"), 0, TEXT("1 = the last round's numbers on both screens (validation only; the game is the spotter's eyes)."));
@@ -99,6 +99,18 @@ namespace
 		GOwCapture = MakeUnique<FOwCaptureTicker>();
 		FCoreDelegates::OnPreExit.AddLambda([]() { GOwCapture.Reset(); });
 	});
+
+	// A join that fails used to drop you on your own range as a lone sniper with nothing said (127.0.0.1 on THOR, 2026-12-18).
+	FDelayedAutoRegisterHelper GOwNetFailReg(EDelayedRegisterRunPhase::EndOfEngineInit, []()
+	{
+		if (IsRunningCommandlet() || !GEngine) { return; }
+		GEngine->OnNetworkFailure().AddLambda([](UWorld*, UNetDriver*, ENetworkFailure::Type Type, const FString& Why)
+		{
+			const FString Line = FString::Printf(TEXT("Connection failed (%s): %s. Join with the host's LAN address: join.cmd <ip>."), ENetworkFailure::ToString(Type), *Why);
+			UE_LOG(LogTheRange, Warning, TEXT("OW %s"), *Line);
+			if (GEngine) { GEngine->AddOnScreenDebugMessage(-1, 30.f, FColor::Orange, Line); }
+		});
+	});
 }
 
 // ------------------------------------------------------------------------------------------------------------------- range
@@ -130,7 +142,9 @@ void AOverwatchRange::Tick(float DeltaSeconds)
 	{
 		USceneComponent* V = WindVanes[I];
 		if (!V) { continue; }
-		const float S = Speed * Gust;
+		// each sock and flag shows the wind of its own stretch of the range (the hide is at X = 0, downrange is +X)
+		float S = Speed * Gust;
+		OverwatchBallistics::ZoneWind(V->GetComponentLocation().X * 0.01f, S, Dir);
 		const float Flutter = FMath::Sin(Now_ * (6.f + S * 1.5f) + VanePhase[I]) * FMath::Clamp(S * 1.2f, 1.f, 9.f) + FMath::Sin(Now_ * 2.3f + VanePhase[I] * 2.f) * 3.f;
 		// Lift: limp at 0, horizontal by ~6 m/s (a real sock stands out straight at about 15 kt).
 		const float Lift = FMath::Clamp(S / 6.5f, 0.f, 1.f) * 85.f;
@@ -651,13 +665,15 @@ void AOverwatchRange::Build()
 						Box(TEXT("OppCoverTop"), FVector(C.X, C.Y, Gz + Hgt - 4.f), FVector(55.f, 140.f, 22.f), Sandbag, true, FRotator(0.f, Yaw + 3.f, 2.f));
 					}
 				}
-				if (!bAuth) { return nullptr; }
 				// A silhouette is a real body: ROLL's MetaHuman opp, with its anatomy, its wounds and the kill-cam. Faces the hide.
+				// Every machine builds its own from the seed (bodies don't replicate; the client had none to lase): RangeId ties
+				// the copies together, and the server's shot report names it so the client's copy takes the same round.
 				const FVector At(X, Y, float(GroundZ(X, Y)));
 				const FTransform Tm(FRotator(0.f, (FVector::ZeroVector - FVector(X, Y, 0.f)).Rotation().Yaw, 0.f), At);
 				if (ARollOpp* Opp = GetWorld()->SpawnActorDeferred<ARollOpp>(ARollOpp::StaticClass(), Tm, nullptr, nullptr, ESpawnActorCollisionHandlingMethod::AlwaysSpawn))
 				{
 					Opp->Build(4242 + S * 7919, CubeMesh, BaseMaterial);
+					Opp->RangeId = S;
 					Opp->FinishSpawning(Tm);
 					if (UOverwatchHdOppComponent::Enabled()) { UOverwatchHdOppComponent::Upgrade(Opp, 4242 + S * 7919, S); }   // the MetaHuman GUY, dressed
 				}
@@ -813,6 +829,7 @@ void AOverwatchGameState::Tick(float DeltaSeconds)
 {
 	Super::Tick(DeltaSeconds);
 	OverwatchBallistics::SetWind(WindSpeed, WindDir, Gust());
+	OverwatchBallistics::SetZones(WindZoneMul, WindZoneDir);
 }
 
 void AOverwatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -820,6 +837,8 @@ void AOverwatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	Super::GetLifetimeReplicatedProps(OutLifetimeProps);
 	DOREPLIFETIME(AOverwatchGameState, WindSpeed);
 	DOREPLIFETIME(AOverwatchGameState, WindDir);
+	DOREPLIFETIME(AOverwatchGameState, WindZoneMul);
+	DOREPLIFETIME(AOverwatchGameState, WindZoneDir);
 	DOREPLIFETIME(AOverwatchGameState, SpotterCall);
 	DOREPLIFETIME(AOverwatchGameState, SpotterCallAt);
 	DOREPLIFETIME(AOverwatchGameState, RoundsFired);
@@ -863,7 +882,11 @@ void AOverwatchGameMode::InitGameState()
 		FRandomStream R(FMath::Rand());
 		GS->WindSpeed = CvWindRoll.GetValueOnGameThread() >= 0.f ? CvWindRoll.GetValueOnGameThread() : R.FRandRange(1.f, 7.f);
 		GS->WindDir = R.FRandRange(0.f, 360.f);
-		UE_LOG(LogTheRange, Display, TEXT("OW wind: %.1f m/s mean, air moving toward %.0f deg (0 = downrange, 90 = left to right)."), GS->WindSpeed, GS->WindDir);
+		// The valley doesn't carry one wind: each stretch gets its own strength and a few degrees of its own direction.
+		GS->WindZoneMul = FVector(R.FRandRange(0.6f, 1.4f), R.FRandRange(0.6f, 1.4f), R.FRandRange(0.6f, 1.4f));
+		GS->WindZoneDir = FVector(R.FRandRange(-25.f, 25.f), R.FRandRange(-25.f, 25.f), R.FRandRange(-25.f, 25.f));
+		UE_LOG(LogTheRange, Display, TEXT("OW wind: %.1f m/s mean, air moving toward %.0f deg (0 = downrange, 90 = left to right). Zones near/mid/far x%.2f/%.2f/%.2f, %+.0f/%+.0f/%+.0f deg."),
+			GS->WindSpeed, GS->WindDir, GS->WindZoneMul.X, GS->WindZoneMul.Y, GS->WindZoneMul.Z, GS->WindZoneDir.X, GS->WindZoneDir.Y, GS->WindZoneDir.Z);
 	}
 }
 
@@ -877,7 +900,8 @@ EOverwatchRole AOverwatchGameMode::AssignRole(AController* C)
 {
 	if (const EOverwatchRole* R = Seats.Find(C)) { return *R; }
 	EOverwatchRole Seat = EOverwatchRole::Sniper;
-	const int32 Forced = CvRole.GetValueOnGameThread();
+	// A forced seat is the host's own (the first local player); whoever joins takes the other one.
+	const int32 Forced = C && C->IsLocalController() ? CvRole.GetValueOnGameThread() : 0;
 	if (Forced == 1) { Seat = EOverwatchRole::Sniper; }
 	else if (Forced == 2) { Seat = EOverwatchRole::Spotter; }
 	else
@@ -1214,6 +1238,19 @@ void AOverwatchHUD::DrawHUD()
 	if (!Device.IsEmpty() && Font)
 	{
 		DrawText(Device, Lcd, Cx - 220.f, H - 84.f, Font, 1.1f);
+	}
+
+	// The controls, per seat, along the bottom edge: the first minute, and whenever you are off the glass (onboarding audit,
+	// 2026-12-18: nothing on screen named RMB, the arrows, Space or L).
+	if (Font && (GetWorld()->GetRealTimeSeconds() < 60.f || !P->IsGlassed()))
+	{
+		const bool bRifle = Cast<AOverwatchSniperPawn>(P) != nullptr;
+		const FString Keys = bRifle
+			? TEXT("RMB glass   WHEEL zoom   LMB fire   R bolt   ARROWS dial (SHIFT x10)   MMB range   SPACE hold breath   L loadout")
+			: TEXT("RMB glass   WHEEL zoom   LMB lase and call   SPACE hold breath   L loadout");
+		float TW = 0.f, TH = 0.f; GetTextSize(Keys, TW, TH, Font, 0.9f);
+		DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), Cx - TW * 0.5f - 10.f, H - 34.f, TW + 20.f, TH + 6.f);
+		DrawText(Keys, FLinearColor(0.85f, 0.85f, 0.8f, 0.9f), Cx - TW * 0.5f, H - 31.f, Font, 0.9f);
 	}
 	if (CvDebug.GetValueOnGameThread() != 0 && Font)
 	{

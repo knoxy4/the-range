@@ -121,7 +121,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwWoundMark"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 }
@@ -211,7 +211,7 @@ bool UOverwatchHdOppComponent::Upgrade(ARollOpp* Opp, int32 Seed, int32 Slot)
 	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, GuyBody, nullptr, LOAD_NoWarn | LOAD_Quiet);
 	if (!M || !Body)
 	{
-		UE_LOG(LogTheRange, Warning, TEXT("OW hd opp: GUY body does not load, %s stays a mannequin"), *GetNameSafe(Opp));
+		TheRangeMissingOnce(TEXT("the GUY MetaHuman body (hd opp)"), TEXT("the mannequin"));
 		return false;
 	}
 	// ROLL's box wear goes (destroyed, not hidden: ROLL's x-ray restores its Wear list), the way ROLL's range does it
@@ -523,3 +523,6 @@ void UOverwatchHdOppComponent::TickComponent(float DeltaTime, ELevelTick TickTyp
 		else { G->SetVisibility(false); }
 	}
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwWoundMark() { return MarkMaster(); }

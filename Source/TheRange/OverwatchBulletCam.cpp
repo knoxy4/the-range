@@ -78,7 +78,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwBulletCamGlass"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 
@@ -86,6 +86,14 @@ namespace
 }
 
 UMaterialInterface* OverwatchXrayGlass() { return Glass(); }
+
+// Time dilation lives on the replicated world settings: only the server sets it, so a client's own cam can't fight the
+// host's (two-seat run, 2026-12-18: the client's cam started 0.19 s late and stepped on the host's dilation).
+static void OwDilate(const UObject* Ctx, float D)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (W && W->GetNetMode() != NM_Client) { UGameplayStatics::SetGlobalTimeDilation(W, D); }
+}
 
 bool AOverwatchBulletCam::IsRunning(UWorld* World)
 {
@@ -214,7 +222,7 @@ void AOverwatchBulletCam::Begin(const FOverwatchBulletShot& InShot, APawn* Retur
 
 	// world nearly frozen: the round moves on its own clock
 	SavedDilation = UGameplayStatics::GetGlobalTimeDilation(this);
-	UGameplayStatics::SetGlobalTimeDilation(this, 0.02f);
+	OwDilate(this, 0.02f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(this, 0.f); }
 	Phase = EPhase::Flight;
 	PhaseT = 0.f;
@@ -432,7 +440,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		if (U >= 0.45f) { Snap(TEXT("wound_b")); }
 		if (D >= Shot.WoundCm * 0.97f) { Snap(TEXT("exit_a")); }
 		if (D >= Shot.WoundCm + 12.f) { Snap(TEXT("exit_b")); }
-		if (U >= 1.f) { Phase = EPhase::Fall; PhaseT = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 0.25f); Slug->SetVisibility(false); Nose->SetVisibility(false); Shock->SetVisibility(false); Trail->SetVisibility(false); }
+		if (U >= 1.f) { Phase = EPhase::Fall; PhaseT = 0.f; OwDilate(this, 0.25f); Slug->SetVisibility(false); Nose->SetVisibility(false); Shock->SetVisibility(false); Trail->SetVisibility(false); }
 		return;
 	}
 	if (Phase == EPhase::Fall)
@@ -456,7 +464,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		if (PhaseT > 0.8f) { Snap(TEXT("fall_a")); }
 		if (PhaseT > 1.5f) { Snap(TEXT("fall_b")); }
 		if (PhaseT > 2.4f) { Snap(TEXT("fall_c")); }
-		if (PhaseT > 1.2f) { UGameplayStatics::SetGlobalTimeDilation(this, 0.6f); }
+		if (PhaseT > 1.2f) { OwDilate(this, 0.6f); }
 		if ((PhaseT > 1.6f && Still > 0.4f) || PhaseT > 6.f) { Finish(); }
 	}
 }
@@ -465,7 +473,7 @@ void AOverwatchBulletCam::Finish()
 {
 	XrayOff();
 	ShowOthers(true);
-	UGameplayStatics::SetGlobalTimeDilation(this, SavedDilation > 0.f ? SavedDilation : 1.f);
+	OwDilate(this, SavedDilation > 0.f ? SavedDilation : 1.f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, 0.25f); }
 	ApplyHit();   // if the beat never got there
 	if (GActive.Get() == this) { GActive.Reset(); }
@@ -478,8 +486,11 @@ void AOverwatchBulletCam::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		XrayOff();
 		ShowOthers(true);
-		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		OwDilate(this, 1.f);
 		GActive.Reset();
 	}
 	Super::EndPlay(Reason);
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwBulletCamGlass() { return Glass(); }

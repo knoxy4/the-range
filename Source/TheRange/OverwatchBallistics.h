@@ -30,6 +30,10 @@ namespace OverwatchBallistics
 	/** The session wind: mean speed m/s, direction the air moves (world yaw deg), and the gust factor right now. */
 	void SetWind(float SpeedMs, float DirDeg, float Gust);
 	void GetWind(float& OutSpeedMs, float& OutDirDeg, float& OutGust);
+	/** The session's per-zone roll (near 0-600 m, mid 600-1200, far beyond): speed multipliers and direction offsets, degrees. */
+	void SetZones(const FVector& Mul, const FVector& DirOffsetDeg);
+	/** The gusted wind in the zone this far downrange of the hide, m/s and the direction the air moves (world yaw). */
+	void ZoneWind(float AlongM, float& OutSpeedMs, float& OutDirDeg);
 
 	struct FStep
 	{
@@ -65,6 +69,9 @@ namespace OverwatchBallistics
 	 * plus time of flight and spin drift in mils. No world, no wind. Used for the range card and the validation table.
 	 */
 	void Solve(const FCartridge& C, float ZeroRangeM, float RangeM, float AngleDeg, float& OutElevMils, float& OutTof, float& OutDriftMils);
+
+	/** ow.SpeedOfSound, m/s (never below 1). */
+	float SpeedOfSound();
 
 	/** Logs the range card 100..1800 m at the given hide angle: a crib for the spotter's card. */
 	void LogRangeCard(const FCartridge& C, float ZeroRangeM, float HideHeightM);
