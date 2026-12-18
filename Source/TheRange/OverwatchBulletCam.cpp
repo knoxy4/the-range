@@ -46,6 +46,12 @@ namespace
 
 	TWeakObjectPtr<AOverwatchBulletCam> GActive;
 
+	TAutoConsoleVariable<int32> CvBulletCamGate(TEXT("ow.BulletCamGate"), 1, TEXT("Bullet-cam: 1 = only kills worth watching (vital or immediate, past ow.BulletCamMinRange, or the last body standing) and not twice inside ow.BulletCamCool; 0 = every killing body shot."));
+	TAutoConsoleVariable<float> CvBulletCamMinRange(TEXT("ow.BulletCamMinRange"), 1000.f, TEXT("Bullet-cam gate: any kill at or past this horizontal range (m) earns the cam."));
+	TAutoConsoleVariable<float> CvBulletCamCool(TEXT("ow.BulletCamCool"), 20.f, TEXT("Bullet-cam gate: seconds of game time after a cam before another (the last body standing ignores it)."));
+	TAutoConsoleVariable<float> CvBulletCamReturn(TEXT("ow.BulletCamReturn"), 0.4f, TEXT("Bullet-cam: seconds the view blends back to the seat at the end (and on a skip), so the graded dark cam does not snap to the sunlit valley."));
+	TMap<TWeakObjectPtr<UWorld>, double> GLastCamAt;
+
 	struct FQueued { TWeakObjectPtr<ARollOpp> Opp; FHitResult Hit; FVector Dir; int32 Caliber = 3; float Damage = -1.f; };
 	TArray<FQueued> GQueued;
 
@@ -93,6 +99,26 @@ bool AOverwatchBulletCam::IsRunning(UWorld* World)
 }
 
 bool AOverwatchBulletCam::Enabled() { return CvBulletCam.GetValueOnGameThread() != 0; }
+
+bool AOverwatchBulletCam::Gate(UWorld* World, bool bVital, float RangeM, bool bLastStanding)
+{
+	if (!World) { return false; }
+	const double Now = World->GetTimeSeconds();
+	if (CvBulletCamGate.GetValueOnGameThread() != 0)
+	{
+		const bool bWorth = bVital || bLastStanding || RangeM >= CvBulletCamMinRange.GetValueOnGameThread();
+		if (!bWorth) { return false; }
+		const double* Last = GLastCamAt.Find(World);
+		if (!bLastStanding && Last && Now - *Last < CvBulletCamCool.GetValueOnGameThread()) { return false; }
+	}
+	GLastCamAt.Add(World, Now);
+	return true;
+}
+
+void AOverwatchBulletCam::Skip(UWorld* World)
+{
+	if (IsRunning(World)) { GActive->Finish(); }
+}
 
 void AOverwatchBulletCam::QueueHit(ARollOpp* Opp, const FHitResult& Hit, const FVector& Dir, int32 Caliber, float Damage)
 {
@@ -466,7 +492,7 @@ void AOverwatchBulletCam::Finish()
 	XrayOff();
 	ShowOthers(true);
 	UGameplayStatics::SetGlobalTimeDilation(this, SavedDilation > 0.f ? SavedDilation : 1.f);
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, 0.25f); }
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, FMath::Clamp(CvBulletCamReturn.GetValueOnGameThread(), 0.f, 2.f), VTBlend_EaseInOut, 2.f); }
 	ApplyHit();   // if the beat never got there
 	if (GActive.Get() == this) { GActive.Reset(); }
 	Destroy();

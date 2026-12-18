@@ -247,6 +247,12 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 		else if (bCamUnscoped && !bRmb) { bCamUnscoped = false; }
 		bGlass = bRmb && !bCam && !bCamUnscoped;
 		if (bCam) { TickKillCamXray(); }
+		// The skip is the host's call: the bullet-cam slows the server's world for both seats, so a local skip would leave this
+		// machine at full speed against a host still in slow motion. Ask the server; it ends the cam everywhere.
+		if (bCam && AOverwatchBulletCam::IsRunning(GetWorld()) && (PC->WasInputKeyJustPressed(EKeys::X) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)))
+		{
+			ServerSkipCam();
+		}
 		OverwatchAnatomyTickCam(GetWorld());   // HD anatomy in the glassed body while a cam runs, hidden after
 		if (!bCam && Now >= NextRepaint) { NextRepaint = Now + 1.f; TickRepaintOpps(); }
 		float Lo, Hi; MagRange(Lo, Hi);
@@ -511,19 +517,21 @@ void AOverwatchSniperPawn::ApplyKit(const OverwatchLoadout::FStats& In)
 	ZeroMils = OverwatchBallistics::ZeroAngle(Kit.Cartridge, CvZero.GetValueOnGameThread()) * 1000.f;
 	UE_LOG(LogTheRange, Display, TEXT("OW rifle: %s at %.0f m/s, %.0f m zero = %.2f mil above the bore, %.0f-%.0fx, %d rd."), Kit.Cartridge.Name, Kit.Cartridge.MuzzleVelocity, CvZero.GetValueOnGameThread(), ZeroMils, Kit.ScopeLo, Kit.ScopeHi, Kit.Rounds);
 	// The dope card taped to the stock: elevation for this hide's angles, no wind. A blank book carries none.
-	DopeCard.Reset();
+	Dope.Reset();
 	if (Kit.DopeLevel < 2) { return; }
 	const float HideM = GetActorLocation().Z * 0.01f;
 	const int32 Ranges[] = { 300, 400, 500, 600, 800, 1000, 1200, 1500, 1800 };
-	DopeCard = TEXT("DOPE ");
 	for (int32 R : Ranges)
 	{
 		const float Angle = -FMath::RadiansToDegrees(FMath::Atan2(HideM, float(R)));
 		float E = 0.f, T = 0.f, D = 0.f;
 		OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), float(R), Angle, E, T, D);
-		DopeCard += FString::Printf(TEXT(" %d:%.1f"), R, E);
+		FDopeRow Row; Row.RangeM = R; Row.Mils = E; Row.TofS = T;
+		Dope.Add(Row);
 	}
 }
+
+float AOverwatchSniperPawn::ZeroRangeM() const { return CvZero.GetValueOnGameThread(); }
 
 void AOverwatchSniperPawn::ServerLoadout_Implementation(const FString& Record)
 {
@@ -580,7 +588,8 @@ FString AOverwatchSniperPawn::DeviceText() const
 	const float Now = GetWorld()->GetTimeSeconds();
 	const TCHAR* Bolt = Now < BoltBusyUntil ? TEXT("cycling") : (bChambered ? TEXT("ready") : (RoundsInMag > 0 ? TEXT("R: bolt") : TEXT("R: reload")));
 	FString Lrf = Now < LaseShownUntil ? FString::Printf(TEXT("LRF %.0f m  %+.1f deg"), LasedM, LasedAngle) : FString(TEXT("MMB: range"));
-	return FString::Printf(TEXT("E %+.1f   W %+.1f   %4.1fx   %d rd   %s   |   %s\n%s"), ElevMils, WindMils, Mag, RoundsInMag, Bolt, *Lrf, *DopeCard);
+	// one line; the dope card is its own panel now (AOverwatchHUD::DrawDopeCard), not a string under the dials
+	return FString::Printf(TEXT("%4.1fx   %d rd   %s   |   %s"), Mag, RoundsInMag, Bolt, *Lrf);
 }
 
 FVector AOverwatchSniperPawn::BoreDirection() const
@@ -877,7 +886,17 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 			FHitResult CamHit = R.Hit;
 			CamHit.Distance = FVector::Dist(FVector(Origin), R.ImpactCm);
 			CamHit.TraceStart = Origin;
-			if (AOverwatchBulletCam::Enabled() && !Opp->IsDead() && Opp->GetHealth() <= Wound.Damage)
+			// Is it worth the full cam (AOverwatchBulletCam::Gate)? A vital or immediate kill, a long one, or the last body up.
+			bool bLastStanding = true;
+			for (TActorIterator<ARollOpp> It(GetWorld()); It; ++It) { if (*It != Opp && !It->IsDead()) { bLastStanding = false; break; } }
+			const bool bVitalKill = Wound.bVital || (bWp && Wp.bImmediate);
+			const bool bKilling = !Opp->IsDead() && Opp->GetHealth() <= Wound.Damage;
+			const bool bOwCam = AOverwatchBulletCam::Enabled() && bKilling;
+			if (bOwCam && !AOverwatchBulletCam::Gate(GetWorld(), bVitalKill, R.RangeM, bLastStanding))
+			{
+				Opp->TakeHit(R.Hit, R.ImpactDir, Caliber);   // a routine kill: applied now, no cam (not ROLL's either), the game keeps moving
+			}
+			else if (bOwCam)
 			{
 				// a killing round: OVERWATCH's bullet-cam plays it on every machine and this server applies the hit at the impact beat
 				AOverwatchBulletCam::QueueHit(Opp, R.Hit, R.ImpactDir, Caliber, Wound.Damage);
@@ -985,6 +1004,16 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 	MulticastShot(Rep);
 }
 
+void AOverwatchPawn::ServerSkipCam_Implementation()
+{
+	if (AOverwatchBulletCam::IsRunning(GetWorld())) { MulticastSkipCam(); }
+}
+
+void AOverwatchPawn::MulticastSkipCam_Implementation()
+{
+	AOverwatchBulletCam::Skip(GetWorld());
+}
+
 void AOverwatchSniperPawn::MulticastShot_Implementation(const FOverwatchShotReport& Report)
 {
 	PlayShot(Report);
@@ -1038,7 +1067,15 @@ void AOverwatchSniperPawn::OnRoundLanded(FOverwatchShotReport Report)
 
 	const EOverwatchHitKind K = EOverwatchHitKind(Report.HitKind);
 	const float Now = World->GetTimeSeconds();
-	const float SoundDelay = Report.RangeM / 340.f;   // what happened out there reaches the hide at the speed of sound
+	// the post-shot card: what the round did, where the score lives now that it is off the glass
+	LastCard.LandedAt = Now;
+	LastCard.RangeM = Report.RangeM;
+	LastCard.TofS = Report.TimeOfFlight;
+	LastCard.ImpactMs = Report.ImpactSpeed;
+	LastCard.Label = Report.Label;
+	LastCard.Score = (K == EOverwatchHitKind::None || K == EOverwatchHitKind::Dirt) ? 0 : Report.Score;
+	LastCard.Kind = Report.HitKind;
+	const float SoundDelay = Report.RangeM / OverwatchBallistics::SpeedOfSound();   // what happened out there reaches the hide at the speed of sound (the same air the drag model flies through)
 
 	// The spotter's call on a near miss: a grey pop at the splash, nothing else.
 	if (K == EOverwatchHitKind::Dirt && !Report.Label.IsEmpty())

@@ -72,6 +72,9 @@ public:
 	virtual FString DeviceText() const { return FString(); }
 	/** Second line, the spotter's call under ow.Debug. */
 	FString LastCallText() const;
+	/** Either seat skips the running cam (X / gamepad Menu); the host ends it on every machine, so the two worlds stay in step. */
+	UFUNCTION(Server, Reliable) void ServerSkipCam();
+	UFUNCTION(NetMulticast, Reliable) void MulticastSkipCam();
 	/** ow.LookDevCam is set: the camera sits off the eye (behind and over the rifle) for showcase frames. */
 	static bool LookDevCamOn();
 
@@ -155,6 +158,14 @@ public:
 	float WindageMils() const { return WindMils; }
 	bool Chambered() const { return bChambered; }
 	int32 Rounds() const { return RoundsInMag; }
+	/** The dope card taped to the stock, one row per range: elevation for this hide's angle and time of flight. Empty = blank book. */
+	struct FDopeRow { int32 RangeM = 0; float Mils = 0.f; float TofS = 0.f; };
+	const TArray<FDopeRow>& DopeRows() const { return Dope; }
+	float ZeroRangeM() const;
+	float HideHeightM() const { return GetActorLocation().Z * 0.01f; }
+	/** The last round as it landed, for the post-shot card on both seats (every machine plays the landing). */
+	struct FShotCard { float LandedAt = -1.f; float RangeM = 0.f; float TofS = 0.f; float ImpactMs = 0.f; FString Label; int32 Score = 0; uint8 Kind = 0; };
+	FShotCard LastCard;
 
 protected:
 	virtual void SetupSeat() override;
@@ -199,7 +210,7 @@ private:
 	float RigBack = 0.f, RigUp = 0.f, RigPitch = 0.f, RigBackV = 0.f, RigUpV = 0.f, RigPitchV = 0.f;
 	UPROPERTY() TObjectPtr<USceneComponent> Rig;     // the rifle hangs here, under the head, so it can kick on its own
 	UPROPERTY() TObjectPtr<URollSfx> Sfx;
-	FString DopeCard;                       // elevation per range for this hide, shown under the dials
+	TArray<FDopeRow> Dope;                  // the card's rows (DopeRows); drawn by the HUD as a laminated card
 	float LasedM = 0.f, LasedAngle = 0.f, LaseShownUntil = 0.f;   // the scope's rangefinder: last reading
 public:
 	float TurretShownUntil = 0.f;           // the HUD shows the turret caps large for a moment after a click

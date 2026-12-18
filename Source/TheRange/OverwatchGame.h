@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/HUD.h"
+#include "OverwatchHudState.h"
 #include "OverwatchGame.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -114,6 +115,12 @@ private:
 	UPROPERTY() TObjectPtr<class ACameraActor> LookCam;
 	TArray<FPlate> PlateList;
 	float HideTopZ = 0.f;
+	/** Erosion of the walls (OverwatchErosion.h), as a height offset on a coarse grid over the valley mesh, walls only. */
+	void BuildErosion();
+	double ErosionAt(double X, double Y) const;
+	TArray<float> ErodeDelta;
+	int32 ErodeNx = 0, ErodeNy = 0;
+	bool bErodeBuilding = false;
 	int32 Seed = 1337;
 };
 
@@ -204,8 +211,14 @@ public:
 private:
 	void DrawReticle(float CenterX, float CenterY, float PixelsPerMil, float Radius, int32 Every, const FLinearColor& Color);
 	void DrawTube(float CenterX, float CenterY, float Radius);
-	/** The hit marker at the reticle, the score pops at the targets, the feed in the corner. */
-	void DrawFeedback(float CenterX, float CenterY);
+	/** The hit marker at the reticle, the pops at the targets, the feed and score in the corner - each only where Show allows. */
+	void DrawFeedback(float CenterX, float CenterY, const OverwatchHud::FShow& Show);
+	/** The dope card taped to the stock: a worn laminated card, range / mils / time of flight. */
+	void DrawDopeCard(float W, float H);
+	/** After the round lands: range, time of flight, impact speed, what it did, the points. Fades in and out (OverwatchHudState.h). */
+	void DrawShotCard(float W, float H, float Alpha);
+	/** While a cam runs: the one thing on screen. */
+	void DrawSkipHint(float W, float H);
 	/** The elevation and windage turret caps, read from above, scrolling past an index as they click. */
 	void DrawTurrets(float W, float H);
 };

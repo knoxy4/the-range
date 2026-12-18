@@ -303,11 +303,25 @@ UOverwatchAnatomyComponent* UOverwatchAnatomyComponent::Ensure(AActor* Owner, US
 	if (A && A->Body.Get() == InBody && (A->bBuilt || A->bBuilding))
 	{
 		if (A->bBuilding) { A->StepBuild(MAX_int32); }   // a prewarm still under way: finish it now
+		A->bUsed = true;
 		return A->Parts.Num() > 0 ? A : nullptr;
 	}
 	if (!GDb.FitFor(InBody)) { return nullptr; }
 	if (!A) { A = NewObject<UOverwatchAnatomyComponent>(Owner, TEXT("OwAnatomy")); A->RegisterComponent(); }
+	A->bUsed = true;
 	return A->Build(InBody) ? A : nullptr;
+}
+
+namespace { TWeakObjectPtr<UOverwatchAnatomyComponent> GSparePrewarm; }   // the one body built ahead of a shot that has not come
+
+void UOverwatchAnatomyComponent::ReleasePrewarm()
+{
+	if (bUsed) { return; }
+	for (FOwAnatomyPart& P : Parts) { if (P.Comp) { P.Comp->DestroyComponent(); } }
+	Parts.Reset();
+	bBuilt = false;
+	bBuilding = false;
+	BuildIdx = 0;
 }
 
 void UOverwatchAnatomyComponent::Prewarm(AActor* Owner, USkeletalMeshComponent* InBody)
@@ -315,7 +329,10 @@ void UOverwatchAnatomyComponent::Prewarm(AActor* Owner, USkeletalMeshComponent* 
 	if (!Owner || !InBody || !GDb.FitFor(InBody)) { return; }
 	UOverwatchAnatomyComponent* A = Find(Owner);
 	if (A && A->Body.Get() == InBody && (A->bBuilt || A->bBuilding)) { return; }
+	// One spare at a time: the glass moving from body to body used to leave a full HD anatomy on every one it crossed.
+	if (UOverwatchAnatomyComponent* Old = GSparePrewarm.Get()) { if (Old != A) { Old->ReleasePrewarm(); } }
 	if (!A) { A = NewObject<UOverwatchAnatomyComponent>(Owner, TEXT("OwAnatomy")); A->RegisterComponent(); }
+	GSparePrewarm = A;
 	A->BeginBuild(InBody);
 	A->SetComponentTickEnabled(true);   // TickComponent builds a few parts a frame
 }

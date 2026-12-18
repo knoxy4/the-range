@@ -30,6 +30,8 @@ namespace OverwatchBallistics
 	/** The session wind: mean speed m/s, direction the air moves (world yaw deg), and the gust factor right now. */
 	void SetWind(float SpeedMs, float DirDeg, float Gust);
 	void GetWind(float& OutSpeedMs, float& OutDirDeg, float& OutGust);
+	/** Speed of sound at the range, m/s (ow.SpeedOfSound): the drag model's Mach and the far sounds' delay read the same air. */
+	float SpeedOfSound();
 
 	struct FStep
 	{

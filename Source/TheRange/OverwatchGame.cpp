@@ -17,17 +17,21 @@
 #include "EngineUtils.h"
 #include "GameFramework/PlayerController.h"
 #include "HAL/IConsoleManager.h"
+#include "HAL/PlatformTime.h"
 #include "Materials/MaterialInstanceDynamic.h"
 #include "Materials/MaterialInterface.h"
 #include "Engine/Texture.h"
 #include "Net/UnrealNetwork.h"
 #include "OverwatchBallistics.h"
 #include "OverwatchMaterials.h"
+#include "OverwatchBulletCam.h"
 #include "OverwatchPawn.h"
+#include "RollCam.h"
 #include "OverwatchTargets.h"
 #include "RollGround.h"
 #include "RollOpp.h"
 #include "TheRange.h"
+#include "OverwatchErosion.h"
 
 namespace
 {
@@ -43,6 +47,9 @@ namespace
 	TAutoConsoleVariable<int32> CvTerraces(TEXT("ow.Terraces"), 1, TEXT("1 = the side and far walls are cut into sandstone benches, risers and gullies in the ground itself; 0 = the old smooth rise."));
 	TAutoConsoleVariable<int32> CvMudBrick(TEXT("ow.MudBrick"), 1, TEXT("1 = compound walls, houses and towers use the slumped mud-brick modules (Content/Overwatch/Mud); 0 = plain boxes."));
 	TAutoConsoleVariable<int32> CvOppCover(TEXT("ow.OppCover"), 1, TEXT("1 = two in three bodies past 950 m stand behind a low sandbag berm (legs and hips hidden); 0 = all in the open."));
+	TAutoConsoleVariable<int32> CvErode(TEXT("ow.Erode"), 1, TEXT("1 = the side and far walls are weathered once at build (thermal slump past the talus angle, then rain-cut gullies and grit fans), deterministic on every machine; 0 = the walls as the noise draws them. The floor, lane, plates and compounds are never touched."));
+	TAutoConsoleVariable<float> CvErodeTalus(TEXT("ow.ErodeTalus"), 55.f, TEXT("Erosion: steepest slope the walls keep, degrees (lower = softer, more scree)."));
+	TAutoConsoleVariable<float> CvErodeRain(TEXT("ow.ErodeRain"), 0.5f, TEXT("Erosion: rain droplets per 8 m cell (0 = thermal only; more = deeper gullies, longer to build)."));
 	TAutoConsoleVariable<float> CvWindRoll(TEXT("ow.WindRoll"), -1.f, TEXT("Session wind mean m/s to use instead of rolling 1-7 (direction still random). -1 = roll it."));
 
 	const FColor DirtColor(142, 118, 86);
@@ -268,7 +275,66 @@ double AOverwatchRange::GroundZRaw(double X, double Y) const
 		const double R2 = 1.0 - FMath::Abs(double(RollGround::FBm(float(Along * 0.019 - Up * 1.7), float(Up * 2.0), Seed + 27, 2, 2.2f, 0.5f)));
 		Shaped -= (FMath::Pow(R1, 6.0) * 0.11 + FMath::Pow(R2, 9.0) * 0.04) * FMath::Min(Wall, 30000.0) * Apron;
 		Wall = Shaped;
-	}	return Ridge + Roll + Mid + Rough + Wall - Wadi - Washes;
+	}	return Ridge + Roll + Mid + Rough + Wall - Wadi - Washes + ErosionAt(X, Y);
+}
+
+namespace
+{
+	constexpr double ErodeCell = 800.0;   // 8 m: coarse enough to build in well under a second, fine enough for gullies
+	/** Where weathering applies: 1 on the side and far walls, 0 on the floor, the lane, the plates and every compound. */
+	double ErodeMask(double X, double Y)
+	{
+		const double Xm = X * 0.01, AbsYm = FMath::Abs(Y) * 0.01;
+		return FMath::Max(Smooth01((AbsYm - 520.0) / 160.0), Smooth01((Xm - 1950.0) / 160.0));
+	}
+}
+
+double AOverwatchRange::ErosionAt(double X, double Y) const
+{
+	if (bErodeBuilding || ErodeNx < 2 || ErodeNy < 2) { return 0.0; }
+	const double Gx = (X - RangeOriginX) / ErodeCell, Gy = (Y - RangeOriginY) / ErodeCell;
+	if (Gx < 0.0 || Gy < 0.0 || Gx > ErodeNx - 1 || Gy > ErodeNy - 1) { return 0.0; }
+	const int32 X0 = FMath::Min(int32(Gx), ErodeNx - 2), Y0 = FMath::Min(int32(Gy), ErodeNy - 2);
+	const double U = Gx - X0, V = Gy - Y0;
+	const float* D = ErodeDelta.GetData();
+	const double A = D[Y0 * ErodeNx + X0], B = D[Y0 * ErodeNx + X0 + 1], C = D[(Y0 + 1) * ErodeNx + X0], E = D[(Y0 + 1) * ErodeNx + X0 + 1];
+	return (A * (1.0 - U) + B * U) * (1.0 - V) + (C * (1.0 - U) + E * U) * V;
+}
+
+void AOverwatchRange::BuildErosion()
+{
+	ErodeDelta.Reset(); ErodeNx = ErodeNy = 0;
+	if (CvErode.GetValueOnGameThread() == 0) { return; }
+	const double T0 = FPlatformTime::Seconds();
+	const int32 Nx = int32(RangeLenX / ErodeCell) + 1, Ny = int32(RangeLenY / ErodeCell) + 1;
+	std::vector<float> H(size_t(Nx) * Ny);
+	bErodeBuilding = true;   // sample the ground as the noise draws it
+	for (int32 Y = 0; Y < Ny; ++Y)
+	{
+		for (int32 X = 0; X < Nx; ++X) { H[size_t(Y) * Nx + X] = float(GroundZRaw(RangeOriginX + X * ErodeCell, RangeOriginY + Y * ErodeCell)); }
+	}
+	bErodeBuilding = false;
+	OverwatchErosion::FParams P;
+	P.CellCm = ErodeCell;
+	P.TalusDeg = FMath::Clamp(double(CvErodeTalus.GetValueOnGameThread()), 25.0, 85.0);
+	P.DropsPerCell = FMath::Clamp(double(CvErodeRain.GetValueOnGameThread()), 0.0, 4.0);
+	P.Seed = uint32(Seed);
+	const std::vector<float> Out = OverwatchErosion::Erode(H, Nx, Ny, P);
+	ErodeDelta.SetNumUninitialized(Nx * Ny);
+	double MaxCut = 0.0, MaxFill = 0.0;
+	for (int32 Y = 0; Y < Ny; ++Y)
+	{
+		for (int32 X = 0; X < Nx; ++X)
+		{
+			const size_t I = size_t(Y) * Nx + X;
+			const float D = float((double(Out[I]) - double(H[I])) * ErodeMask(RangeOriginX + X * ErodeCell, RangeOriginY + Y * ErodeCell));
+			ErodeDelta[int32(I)] = D;
+			MaxCut = FMath::Max(MaxCut, double(-D)); MaxFill = FMath::Max(MaxFill, double(D));
+		}
+	}
+	ErodeNx = Nx; ErodeNy = Ny;
+	UE_LOG(LogTheRange, Display, TEXT("OW range: walls eroded on a %dx%d grid (talus %.0f deg, %.2f drops/cell): deepest cut %.1f m, deepest fill %.1f m, %.0f ms."),
+		Nx, Ny, P.TalusDeg, P.DropsPerCell, MaxCut * 0.01, MaxFill * 0.01, (FPlatformTime::Seconds() - T0) * 1000.0);
 }
 
 UMaterialInstanceDynamic* AOverwatchRange::Chip(const FColor& Color, const TCHAR* Tex, float Scale, float Strength, float Rough)
@@ -422,6 +488,7 @@ void AOverwatchRange::Build()
 	if (Parts.Num() > 0) { return; }
 	HideTopZ = CvHideZ.GetValueOnGameThread();
 	Seed = CvSeed.GetValueOnGameThread();
+	BuildErosion();   // before anything samples the ground: the mesh, the plates, the scenery and the hit tests all read the weathered walls
 	CubeMesh = LoadObject<UStaticMesh>(nullptr, TEXT("/Engine/BasicShapes/Cube.Cube"));
 	BaseMaterial = LoadObject<UMaterialInterface>(nullptr, TEXT("/Engine/BasicShapes/BasicShapeMaterial.BasicShapeMaterial"));
 	Master = LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/Roll/Block/M_RollBlock.M_RollBlock"));
@@ -1018,7 +1085,7 @@ void AOverwatchHUD::DrawReticle(float Cx, float Cy, float Ppm, float R, int32 Ev
 	}
 }
 
-void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
+void AOverwatchHUD::DrawFeedback(float Cx, float Cy, const OverwatchHud::FShow& Show)
 {
 	UWorld* World = GetWorld();
 	AOverwatchSniperPawn* S = nullptr;
@@ -1030,7 +1097,7 @@ void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
 	const float W = Canvas->SizeX;
 
 	// Battlefield: four short diagonals round the reticle for 0.4 s; red and wider for a kill, white for steel.
-	if (Now < S->MarkerUntil)
+	if (Show.Marker && Now < S->MarkerUntil)
 	{
 		const EOverwatchHitKind K = EOverwatchHitKind(S->MarkerKind);
 		const bool bKill = K == EOverwatchHitKind::Headshot || K == EOverwatchHitKind::Body || K == EOverwatchHitKind::Critter || K == EOverwatchHitKind::Boom;
@@ -1054,7 +1121,7 @@ void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
 		const bool bCall = K == EOverwatchHitKind::Dirt;   // the spotter's call on a miss: grey, slower, stays readable
 		const float Life = bCall ? 3.2f : 1.6f;
 		if (Age > Life) { S->Pops.RemoveAt(I); continue; }
-		if (!Font) { continue; }
+		if (!Font || !Show.Pops) { continue; }
 		const FVector Scr = Project(P.At + FVector(0.f, 0.f, 120.f));
 		if (Scr.Z <= 0.f) { continue; }
 		const bool bHead = K == EOverwatchHitKind::Headshot;
@@ -1062,15 +1129,15 @@ void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
 		const float A = Age < 0.1f ? Age / 0.1f : 1.f - FMath::Max(Age - Life * 0.6f, 0.f) / (Life * 0.4f);
 		const float Scale = bCall ? 1.f : (bHead ? 1.6f : 1.15f) * (Age < 0.12f ? 1.f + (0.12f - Age) * 6.f : 1.f);
 		const FLinearColor C = bCall ? FLinearColor(0.85f, 0.85f, 0.8f, A) : bHead ? FLinearColor(1.f, 0.82f, 0.25f, A) : (K == EOverwatchHitKind::Boom ? FLinearColor(1.f, 0.5f, 0.2f, A) : FLinearColor(1.f, 1.f, 1.f, A));
-		const FString Line = P.Score > 0 ? FString::Printf(TEXT("+%d  %s"), P.Score, *P.Text) : P.Text;
+		const FString Line = (P.Score > 0 && Show.PopPoints) ? FString::Printf(TEXT("+%d  %s"), P.Score, *P.Text) : P.Text;   // behind the glass: the word, not the points
 		float TW = 0.f, TH = 0.f;
 		GetTextSize(Line, TW, TH, Font, Scale);
 		DrawText(Line, FLinearColor(0.f, 0.f, 0.f, A * 0.8f), Scr.X - TW * 0.5f + 2.f, Scr.Y - Rise - TH + 2.f, Font, Scale);
 		DrawText(Line, C, Scr.X - TW * 0.5f, Scr.Y - Rise - TH, Font, Scale);
 	}
 
-	// The feed, top right, newest at the bottom, each line gone after 6 s. Score under it.
-	if (Small)
+	// The feed, top right, newest at the bottom, each line gone after 6 s. Score under it. Off the glass only.
+	if (Small && Show.Feed)
 	{
 		float Y = 24.f;
 		for (int32 I = 0; I < S->Feed.Num(); ++I)
@@ -1084,7 +1151,8 @@ void AOverwatchHUD::DrawFeedback(float Cx, float Cy)
 			DrawText(S->Feed[I], FLinearColor(1.f, 1.f, 1.f, A), W - TW - 28.f, Y, Small);
 			Y += TH + 6.f;
 		}
-		if (const AOverwatchGameState* GS = World->GetGameState<AOverwatchGameState>())
+		const AOverwatchGameState* GS = Show.Score ? World->GetGameState<AOverwatchGameState>() : nullptr;
+		if (GS)
 		{
 			const FString Sc = FString::Printf(TEXT("SCORE  %d"), GS->Score);   // a bare number up here read as a debug counter
 			float TW = 0.f, TH = 0.f;
@@ -1168,18 +1236,31 @@ void AOverwatchHUD::DrawHUD()
 {
 	Super::DrawHUD();
 	if (!Canvas || !PlayerOwner) { return; }
-	if (CvLookDev.GetValueOnGameThread() != 0) { return; }   // look-dev frames: the picture only
-	if (SOverwatchLoadout::IsOpen()) { return; }   // the menu is up: the scope readouts showed through behind it
 	AOverwatchPawn* P = Cast<AOverwatchPawn>(PlayerOwner->GetPawn());
 	if (!P) { return; }
 
+	// The state controller (OverwatchHudState.h) decides what this frame may show; the code below only draws.
+	AOverwatchSniperPawn* Rifle = nullptr;
+	for (TActorIterator<AOverwatchSniperPawn> It(GetWorld()); It; ++It) { Rifle = *It; break; }
+	AOverwatchSniperPawn* Mine = Cast<AOverwatchSniperPawn>(P);
+	OverwatchHud::FInputs In;
+	In.bLookDev = CvLookDev.GetValueOnGameThread() != 0;
+	In.bMenu = SOverwatchLoadout::IsOpen();
+	In.bCam = AOverwatchBulletCam::IsRunning(GetWorld()) || ARollKillCam::IsRunning(GetWorld());
+	In.bGlassed = P->IsGlassed();
+	In.bSniper = Mine != nullptr;
+	In.bDopeFilled = Mine && Mine->DopeRows().Num() > 0;
+	In.CardAge = (Rifle && Rifle->LastCard.LandedAt >= 0.f) ? GetWorld()->GetTimeSeconds() - Rifle->LastCard.LandedAt : -1.f;
+	const OverwatchHud::FShow Show = OverwatchHud::Show(In);
+
 	const float W = Canvas->SizeX, H = Canvas->SizeY;
 	const float Cx = W * 0.5f, Cy = H * 0.5f;
+	if (Show.SkipHint) { DrawSkipHint(W, H); }
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
 	const FLinearColor Ink(0.02f, 0.02f, 0.02f, 1.f);
 	const FLinearColor Lcd(0.9f, 0.3f, 0.1f, 1.f);
 
-	if (P->IsGlassed())
+	if (Show.Tube)
 	{
 		// Scope shadow: the eye off the axis (sway, recoil) slides the tube's shadow across the image - the crescent every shooter
 		// knows. The reticle stays where the glass puts it.
@@ -1190,11 +1271,12 @@ void AOverwatchHUD::DrawHUD()
 		const float Lim = R * 0.35f;
 		if (Px.Size() > Lim) { Px = Px.GetSafeNormal() * Lim; }
 		DrawTube(Cx + Px.X, Cy + Px.Y, R * (1.f - Px.Size() / R * 0.25f));
-		DrawReticle(Cx, Cy, P->PixelsPerMil(W), R * 0.92f, 1, Ink);
 	}
+	if (Show.Reticle) { DrawReticle(Cx, Cy, P->PixelsPerMil(W), H * 0.46f * 0.92f, 1, Ink); }
 
 	// The spotter's call, on both seats' glass, for eight seconds.
-	if (const AOverwatchGameState* GS = GetWorld()->GetGameState<AOverwatchGameState>())
+	const AOverwatchGameState* GS = Show.SpotterCall ? GetWorld()->GetGameState<AOverwatchGameState>() : nullptr;
+	if (GS)
 	{
 		const float Age = GS->GetServerWorldTimeSeconds() - GS->SpotterCallAt;
 		if (Age >= 0.f && Age < 8.f && !GS->SpotterCall.IsEmpty() && Font)
@@ -1207,17 +1289,105 @@ void AOverwatchHUD::DrawHUD()
 		}
 	}
 
-	DrawFeedback(Cx, Cy);
-	DrawTurrets(W, H);
+	if (Show.Marker || Show.Pops || Show.Feed || Show.Score) { DrawFeedback(Cx, Cy, Show); }
+	if (Show.Turrets) { DrawTurrets(W, H); }
+	if (Show.Dope) { DrawDopeCard(W, H); }
+	if (Show.CardAlpha > 0.f) { DrawShotCard(W, H, Show.CardAlpha); }
 
-	const FString Device = P->DeviceText();
+	const FString Device = Show.Device ? P->DeviceText() : FString();
 	if (!Device.IsEmpty() && Font)
 	{
-		DrawText(Device, Lcd, Cx - 220.f, H - 84.f, Font, 1.1f);
+		float TW = 0.f, TH = 0.f; GetTextSize(Device, TW, TH, Font, 1.1f);
+		DrawText(Device, Lcd, Cx - TW * 0.5f, H - 64.f, Font, 1.1f);
 	}
-	if (CvDebug.GetValueOnGameThread() != 0 && Font)
+	if (CvDebug.GetValueOnGameThread() != 0 && Font && Show.Device)
 	{
 		const FString Call = P->LastCallText();
 		if (!Call.IsEmpty()) { DrawText(Call, FLinearColor(1.f, 1.f, 1.f, 0.9f), 20.f, 20.f, Font); }
 	}
+}
+
+void AOverwatchHUD::DrawDopeCard(float W, float H)
+{
+	// A range card the way they come off a shooter's stock: a laminated off-white card, a strip of tape across the top, ruled
+	// columns, hand-ish figures in dark ink, a few scuffs. Lower left, outside the tube, small enough to glance at.
+	const AOverwatchSniperPawn* S = Cast<AOverwatchSniperPawn>(PlayerOwner ? PlayerOwner->GetPawn() : nullptr);
+	UFont* Small = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!S || !Small || S->DopeRows().Num() == 0) { return; }
+	const float Sc = FMath::Clamp(H / 1080.f, 0.7f, 2.f);
+	const TArray<AOverwatchSniperPawn::FDopeRow>& Rows = S->DopeRows();
+	const float RowH = 17.f * Sc, ColR = 52.f * Sc, ColM = 58.f * Sc, ColT = 52.f * Sc;
+	const float CardW = ColR + ColM + ColT + 28.f * Sc, CardH = RowH * (Rows.Num() + 2) + 30.f * Sc;
+	const float X = 34.f * Sc, Y = H - CardH - 40.f * Sc;
+	const FLinearColor Paper(0.78f, 0.75f, 0.66f, 0.96f), Ink(0.05f, 0.05f, 0.07f, 1.f), Rule(0.35f, 0.33f, 0.3f, 0.55f), Red(0.55f, 0.08f, 0.05f, 1.f);
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.45f), X + 4.f * Sc, Y + 5.f * Sc, CardW, CardH);                  // its shadow on the stock
+	DrawRect(Paper, X, Y, CardW, CardH);
+	DrawRect(FLinearColor(1.f, 1.f, 1.f, 0.07f), X, Y, CardW, CardH * 0.35f);                              // the laminate's sheen
+	for (int32 I = 0; I < 5; ++I)                                                                          // scuffs, the same on every card
+	{
+		const float Fx = FMath::Frac(0.37f * (I + 1) * 7.13f), Fy = FMath::Frac(0.61f * (I + 3) * 3.71f);
+		DrawRect(FLinearColor(0.45f, 0.4f, 0.32f, 0.12f), X + Fx * (CardW - 30.f * Sc), Y + Fy * (CardH - 10.f * Sc), (14.f + I * 6.f) * Sc, 3.f * Sc);
+	}
+	DrawRect(FLinearColor(0.72f, 0.66f, 0.5f, 0.6f), X + CardW * 0.3f, Y - 6.f * Sc, CardW * 0.4f, 14.f * Sc);   // the tape
+	float Ty = Y + 10.f * Sc;
+	DrawText(FString::Printf(TEXT(".338  ZERO %.0f  HIDE %.0f m"), S->ZeroRangeM(), S->HideHeightM()), Red, X + 10.f * Sc, Ty, Small, Sc);
+	Ty += RowH + 4.f * Sc;
+	const float C0 = X + 10.f * Sc, C1 = C0 + ColR, C2 = C1 + ColM;
+	DrawText(TEXT("RNG"), Ink, C0, Ty, Small, Sc * 0.9f);
+	DrawText(TEXT("MIL UP"), Ink, C1, Ty, Small, Sc * 0.9f);
+	DrawText(TEXT("TOF"), Ink, C2, Ty, Small, Sc * 0.9f);
+	Ty += RowH;
+	DrawRect(Ink, X + 8.f * Sc, Ty - 2.f * Sc, CardW - 16.f * Sc, 1.5f * Sc);
+	for (const AOverwatchSniperPawn::FDopeRow& R : Rows)
+	{
+		DrawText(FString::FromInt(R.RangeM), Ink, C0, Ty, Small, Sc);
+		DrawText(FString::Printf(TEXT("%5.1f"), R.Mils), Ink, C1, Ty, Small, Sc);
+		DrawText(FString::Printf(TEXT("%.2f"), R.TofS), Ink, C2, Ty, Small, Sc);
+		Ty += RowH;
+		DrawRect(Rule, X + 8.f * Sc, Ty - 2.f * Sc, CardW - 16.f * Sc, 1.f);
+	}
+	DrawRect(Rule, C1 - 6.f * Sc, Y + 10.f * Sc + RowH + 4.f * Sc, 1.f, RowH * (Rows.Num() + 1));
+	DrawRect(Rule, C2 - 6.f * Sc, Y + 10.f * Sc + RowH + 4.f * Sc, 1.f, RowH * (Rows.Num() + 1));
+}
+
+void AOverwatchHUD::DrawShotCard(float W, float H, float Alpha)
+{
+	// The shot's telemetry once it is over: a dark plate upper left with the numbers the glass no longer carries.
+	AOverwatchSniperPawn* S = nullptr;
+	for (TActorIterator<AOverwatchSniperPawn> It(GetWorld()); It; ++It) { S = *It; break; }
+	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	UFont* Small = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!S || !Font || !Small) { return; }
+	const AOverwatchSniperPawn::FShotCard& C = S->LastCard;
+	const float Sc = FMath::Clamp(H / 1080.f, 0.7f, 2.f);
+	const EOverwatchHitKind K = EOverwatchHitKind(C.Kind);
+	const bool bMiss = K == EOverwatchHitKind::None || K == EOverwatchHitKind::Dirt;
+	const FString Title = bMiss ? FString(TEXT("MISS")) : (C.Label.IsEmpty() ? FString(TEXT("HIT")) : C.Label);
+	TArray<FString> Lines;
+	Lines.Add(FString::Printf(TEXT("RANGE     %5.0f m"), C.RangeM));
+	Lines.Add(FString::Printf(TEXT("FLIGHT    %5.2f s"), C.TofS));
+	Lines.Add(FString::Printf(TEXT("IMPACT    %5.0f m/s"), C.ImpactMs));
+	if (bMiss && !C.Label.IsEmpty()) { Lines.Add(C.Label); }   // the spotter's call on the splash
+	const float Pad = 12.f * Sc, LineH = 18.f * Sc;
+	const float CardW = 250.f * Sc, CardH = Pad * 2.f + 30.f * Sc + LineH * Lines.Num() + (bMiss ? 0.f : 26.f * Sc);
+	const float X = 34.f * Sc, Y = 110.f * Sc - (1.f - Alpha) * 8.f * Sc;   // it settles down into place as it fades in
+	DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.62f * Alpha), X, Y, CardW, CardH);
+	const FLinearColor Accent = bMiss ? FLinearColor(0.75f, 0.75f, 0.7f, Alpha) : (K == EOverwatchHitKind::Headshot ? FLinearColor(1.f, 0.82f, 0.25f, Alpha) : FLinearColor(0.95f, 0.35f, 0.2f, Alpha));
+	DrawRect(Accent, X, Y, 3.f * Sc, CardH);
+	DrawText(Title, Accent, X + Pad, Y + Pad, Font, Sc * 1.05f);
+	float Ty = Y + Pad + 30.f * Sc;
+	for (const FString& L : Lines) { DrawText(L, FLinearColor(0.88f, 0.88f, 0.84f, Alpha), X + Pad, Ty, Small, Sc); Ty += LineH; }
+	if (!bMiss)
+	{
+		DrawText(FString::Printf(TEXT("+%d"), C.Score), Accent, X + Pad, Ty + 4.f * Sc, Font, Sc);
+	}
+}
+
+void AOverwatchHUD::DrawSkipHint(float W, float H)
+{
+	UFont* Small = GEngine ? GEngine->GetSmallFont() : nullptr;
+	if (!Small) { return; }
+	const FString Hint = TEXT("[X]  SKIP");
+	float TW = 0.f, TH = 0.f; GetTextSize(Hint, TW, TH, Small, 1.f);
+	DrawText(Hint, FLinearColor(1.f, 1.f, 1.f, 0.55f), W - TW - 30.f, H - TH - 26.f, Small);
 }

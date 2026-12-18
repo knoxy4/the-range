@@ -201,10 +201,16 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 | `ow.Zero` | 100 | Zero range, m |
 | `ow.Sway` / `ow.Recoil` | 0.25 / 4.5 | Breathing sway and recoil jump, mils |
 | `ow.Mirage` / `ow.Haze` | 1 / 1 | Heat shimmer and aerial haze |
-| `ow.Hour` | 14 | Local solar time, 5-19 |
+| `ow.Hour` | 16.5 | Local solar time, 5-19. 16.5 is the hero hour: a low raking sun with the ground still hot enough to boil |
+| `ow.ExposureLock` / `ow.ExposureLevel` | 1 / 1.2 | Fixed exposure for the valley (0 = histogram auto-exposure) |
+| `ow.Erode` / `ow.ErodeTalus` / `ow.ErodeRain` | 1 / 55 / 0.5 | Weathers the side and far walls once at build: slump past the talus angle, rain-cut gullies, grit fans. The floor, lane, plates and compounds are untouched |
+| `ow.Walls` | 0 | Sets the sculpted rock-face meshes into the walls (off: they draw untextured until the cliff paint is fixed) |
+| `ow.BulletCamGate` | 1 | Bullet-cam only for vital or immediate kills, kills past `ow.BulletCamMinRange` (1000 m), or the last body standing, at most once per `ow.BulletCamCool` (20 s). 0 = every kill |
 | `ow.Debug` | 0 | Shows the last round's numbers on both screens (for validation) |
 | `ow.Trace` | 0 | Draws the flown path (development builds) |
 | `ow.AutoTest` | 0 | Fires the validation table at every plate, then at the nearest body |
+
+While a cam runs, either player presses **X** (gamepad: Menu) to skip it. The host ends it on both machines.
 
 ## Layout
 
