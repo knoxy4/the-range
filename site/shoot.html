@@ -78,8 +78,17 @@
         <button type="button" id="sendBtn">Send it</button>
         <button type="button" id="nextBtn">New plate</button>
       </div>
+      <div class="fp__more">
+        <button type="button" id="strBtn">Five-plate string</button>
+        <button type="button" id="sndBtn" aria-pressed="false">Sound off</button>
+      </div>
       <div class="log fp__log" id="fpLog" aria-live="polite"></div>
     </div>
+  </div>
+
+  <div class="fp__result" id="fpResult" hidden>
+    <pre id="fpResultText"></pre>
+    <button type="button" id="copyBtn">Copy as text</button>
   </div>
 
   <table class="card" id="fpCard">
@@ -87,7 +96,7 @@
     <thead><tr><th>Range m</th><th>Elev mil</th><th>Wind mil per 1 m/s</th><th>Spin mil</th><th>TOF s</th></tr></thead>
     <tbody></tbody>
   </table>
-  <p class="note">Drill: range the plate, or mil it yourself (0.5 m plate: range = 500 ÷ its width in mils). Read the elevation for that range off the card and dial it. Estimate the wind, multiply by the card's wind column, and hold into it. Spin always pushes right, so add it to a left hold and take it off a right one. Send it, watch where the splash lands on the reticle, and correct by that much. The wind is not steady. Keys: arrows nudge the hold, W and S dial, space sends.</p>
+  <p class="note">Drill: range the plate, or mil it yourself (0.5 m plate: range = 500 ÷ its width in mils). Read the elevation for that range off the card and dial it. Estimate the wind, multiply by the card's wind column, and hold into it. Spin always pushes right, so add it to a left hold and take it off a right one. Send it, watch where the splash lands on the reticle, and correct by that much. The wind is not steady. The string is five plates from near to far, three rounds each, and ends with a card you can copy. Sound is off until you turn it on; the strike reaches you at the speed of sound, after the round does. Keys: arrows nudge the hold, W and S dial, space sends.</p>
   <p class="note"><a href="./#solver">The full solver and range card</a> · <a href="./">Back to the range card</a></p>
 </section>
 </main>

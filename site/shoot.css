@@ -39,3 +39,12 @@
   .fp__lab { width: 62px; }
   #fpCard th:nth-child(2), #fpCard td:nth-child(2), #fpCard th:nth-child(7), #fpCard td:nth-child(7) { display: table-cell; }
 }
+
+.fp__more { display: grid; grid-template-columns: 1.6fr 1fr; gap: 6px; padding: 6px 14px 12px; }
+.fp__more button, .fp__result button { min-height: 44px; font: 600 12px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; cursor: pointer; padding: 0 12px; touch-action: manipulation; }
+.fp__more button:hover, .fp__result button:hover { background: var(--ink); color: var(--paper); }
+.fp__more button[aria-pressed=true] { background: var(--ink); color: var(--paper); }
+.fp__result { border: 1px solid var(--rule); border-top: 0; padding: 14px; display: flex; gap: 16px; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; }
+.fp__result[hidden] { display: none; }
+.fp__result pre { margin: 0; font: 400 13px/1.55 var(--mono); white-space: pre; overflow-x: auto; max-width: 100%; }
+@media (max-width: 600px) { .fp__result pre { font-size: 11px; } }
