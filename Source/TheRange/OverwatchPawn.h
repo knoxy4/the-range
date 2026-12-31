@@ -109,6 +109,8 @@ protected:
 	FRotator LookRotation() const { return FRotator(Pitch, Yaw, 0.f); }
 
 	UFUNCTION(Server, Unreliable) void ServerLook(float InYaw, float InPitch, bool bInGlass, float InMag);
+	/** C: start, abort or clear the course of fire (OverwatchCourseGlue.cpp). Either seat. */
+	UFUNCTION(Server, Reliable) void ServerCourse();
 
 	UPROPERTY() TObjectPtr<USceneComponent> Seat;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;

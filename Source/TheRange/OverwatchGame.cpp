@@ -831,6 +831,7 @@ void AOverwatchGameState::Tick(float DeltaSeconds)
 	Super::Tick(DeltaSeconds);
 	OverwatchBallistics::SetWind(WindSpeed, WindDir, Gust());
 	OverwatchBallistics::SetZones(WindZoneMul, WindZoneDir);
+	CourseTick();
 }
 
 void AOverwatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const
@@ -848,6 +849,14 @@ void AOverwatchGameState::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(AOverwatchGameState, LastRangeM);
 	DOREPLIFETIME(AOverwatchGameState, Score);
 	DOREPLIFETIME(AOverwatchGameState, LastCall);
+	DOREPLIFETIME(AOverwatchGameState, CoursePhase);
+	DOREPLIFETIME(AOverwatchGameState, CourseStage);
+	DOREPLIFETIME(AOverwatchGameState, CourseRoundsLeft);
+	DOREPLIFETIME(AOverwatchGameState, CourseHits);
+	DOREPLIFETIME(AOverwatchGameState, CourseScore);
+	DOREPLIFETIME(AOverwatchGameState, CourseTotalHits);
+	DOREPLIFETIME(AOverwatchGameState, CourseEndsAt);
+	DOREPLIFETIME(AOverwatchGameState, CourseStages);
 }
 
 // --------------------------------------------------------------------------------------------------------------- game mode
@@ -1235,6 +1244,7 @@ void AOverwatchHUD::DrawHUD()
 
 	DrawFeedback(Cx, Cy);
 	DrawTurrets(W, H);
+	if (const AOverwatchGameState* CourseGS = GetWorld()->GetGameState<AOverwatchGameState>()) { OverwatchCourseDraw(*this, *CourseGS, W, H, P->IsGlassed()); }
 
 	const FString Device = P->DeviceText();
 	if (!Device.IsEmpty() && Font)
