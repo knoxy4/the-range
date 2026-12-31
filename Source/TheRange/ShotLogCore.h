@@ -197,7 +197,7 @@ namespace ShotLog
 	{
 		std::vector<std::string> L;
 		L.push_back("AFTER ACTION");
-		if (S.Shots == 0) { L.push_back("No rounds fired."); return L; }
+		if (S.Shots == 0) { L.push_back("No rounds fired yet. Every round sent goes in the book."); return L; }
 		{
 			std::ostringstream O;
 			O << "Rounds " << S.Shots << "   hits " << S.Hits << "   " << Num(Rate(S.Hits, S.Shots), 0) << "%";
