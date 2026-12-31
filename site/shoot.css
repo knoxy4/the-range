@@ -1,0 +1,41 @@
+/* shoot.html: firing point. Uses the range card tokens from style.css. */
+.top a:first-child { letter-spacing: .06em; text-transform: uppercase; }
+.sec--first { border-top: 0; margin-top: 28px; }
+.fp { display: grid; grid-template-columns: minmax(0, 1fr) 380px; border: 1px solid var(--rule); }
+.fp__scope { padding: 14px; border-right: 1px solid var(--rule); min-width: 0; }
+.fp__scope canvas { display: block; width: 100%; max-width: 620px; aspect-ratio: 1; margin: 0 auto; touch-action: none; cursor: crosshair; background: #f3efe5; border: 1px solid var(--rule); border-radius: 50%; }
+.fp__panel { display: flex; flex-direction: column; min-width: 0; }
+.fp__read { grid-template-columns: 1fr 1fr; }
+.fp__read > div { border-bottom: 1px solid var(--hair); }
+.fp__read > div:nth-child(2n) { border-right: 0; }
+.fp__read dd { font-size: 34px; }
+.fp__row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--hair); }
+.fp__lab { font: 600 11px var(--mono); text-transform: uppercase; letter-spacing: .06em; color: var(--soft); width: 74px; flex: none; }
+.fp__btns { display: flex; flex: 1; gap: 6px; }
+.fp__btns button { flex: 1; min-height: 44px; font: 600 15px var(--mono); color: var(--ink); background: transparent; border: 1px solid var(--ink); border-radius: 0; cursor: pointer; padding: 0; touch-action: manipulation; }
+.fp__btns button:hover { background: var(--ink); color: var(--paper); }
+.fp__row select { flex: 1; min-height: 44px; font: 400 14px var(--mono); color: var(--ink); background: transparent; border: 0; border-bottom: 1px solid var(--rule); border-radius: 0; }
+.fp__go { display: grid; grid-template-columns: 1fr 1.4fr 1fr; gap: 6px; padding: 12px 14px 0; }
+.fp__go button { min-height: 52px; font: 400 22px/1 var(--head); letter-spacing: .06em; padding: 4px 0 0; background: transparent; color: var(--ink); border: 1px solid var(--ink); border-radius: 0; cursor: pointer; touch-action: manipulation; }
+.fp__go button:hover { background: var(--ink); color: var(--paper); }
+.fp__go #sendBtn { background: var(--ink); color: var(--paper); }
+.fp__go #sendBtn:hover { background: var(--red); border-color: var(--red); }
+.fp__go button:disabled { background: var(--soft); border-color: var(--soft); color: var(--paper); cursor: default; }
+.fp__log { padding: 0 14px 12px; min-height: 96px; }
+#fpCard th:first-child, #fpCard td:first-child { text-align: left; }
+
+@media (max-width: 960px) {
+  .fp { grid-template-columns: 1fr; }
+  .fp__scope { border-right: 0; border-bottom: 1px solid var(--rule); }
+  .fp__read { grid-template-columns: repeat(4, 1fr); }
+  .fp__read > div:nth-child(2n) { border-right: 1px solid var(--hair); }
+  .fp__read > div:last-child { border-right: 0; }
+}
+@media (max-width: 600px) {
+  .fp__scope { padding: 10px; }
+  .fp__read { grid-template-columns: 1fr 1fr; }
+  .fp__read > div:nth-child(2n) { border-right: 0; }
+  .fp__read dd { font-size: 30px; }
+  .fp__lab { width: 62px; }
+  #fpCard th:nth-child(2), #fpCard td:nth-child(2), #fpCard th:nth-child(7), #fpCard td:nth-child(7) { display: table-cell; }
+}

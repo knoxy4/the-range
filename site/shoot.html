@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Take the shot | The Range</title>
+<meta name="description" content="Take a long-range shot in the browser. Range the plate, dial elevation, read the wind off the flag and the mirage, hold, send it and wait out the real flight time. Flown with The Range's G7 solver.">
+<meta name="theme-color" content="#e9e4d8">
+<link rel="canonical" href="https://knoxy4.github.io/the-range/shoot.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="The Range">
+<meta property="og:title" content="Take the shot | The Range">
+<meta property="og:description" content="Range it, dial it, read the wind, send it. The game's solver, in a browser.">
+<meta property="og:url" content="https://knoxy4.github.io/the-range/shoot.html">
+<meta property="og:image" content="https://knoxy4.github.io/the-range/og.jpg">
+<link rel="preload" href="fonts/BebasNeue-Regular.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="shoot.css">
+</head>
+<body>
+
+<header class="top">
+  <a href="./">THE RANGE</a>
+  <span class="top__mid">Firing point · zero 100 m · from the hide, 200 m up</span>
+  <a href="https://github.com/knoxy4/the-range">github.com/knoxy4/the-range</a>
+</header>
+
+<main>
+<section class="sec sec--first" id="shoot">
+  <h2><span>S</span>Take the shot</h2>
+  <p class="sec__lede">One steel plate, 0.5 m square, somewhere between 500 and 1500 m. Nobody tells you the wind. The round is flown by the same solver as the game and takes as long to get there as it would.</p>
+
+  <div class="fp">
+    <figure class="fp__scope">
+      <canvas id="scope" aria-label="Scope view: mil reticle, steel plate, wind flag and mirage"></canvas>
+      <figcaption><b>Fig. S1</b> Through the scope, marks at 1 mil, half-marks at 0.5. Drag to move the hold. The flag lifts about 9° off the pole per m/s. Mirage runs with the wind and lies flatter as it picks up.</figcaption>
+    </figure>
+
+    <div class="fp__panel">
+      <dl class="sol fp__read">
+        <div><dt>Range</dt><dd id="rdRange">?</dd><dd class="sub" id="rdAngle">not ranged</dd></div>
+        <div><dt>Dialed</dt><dd id="rdDial">E +0.0</dd><dd class="sub" id="rdClicks">0 clicks</dd></div>
+        <div><dt>Hold</dt><dd id="rdHold">0.0</dd><dd class="sub" id="rdHoldV">centre</dd></div>
+        <div><dt>Rounds</dt><dd id="rdShots">0</dd><dd class="sub" id="rdHits">0 hits</dd></div>
+      </dl>
+
+      <div class="fp__row">
+        <span class="fp__lab">Elevation</span>
+        <div class="fp__btns" role="group" aria-label="Elevation turret">
+          <button type="button" data-dial="-1">−1</button>
+          <button type="button" data-dial="-0.1">−0.1</button>
+          <button type="button" data-dial="0.1">+0.1</button>
+          <button type="button" data-dial="1">+1</button>
+        </div>
+      </div>
+      <div class="fp__row">
+        <span class="fp__lab">Hold</span>
+        <div class="fp__btns" role="group" aria-label="Nudge the hold by a tenth of a mil">
+          <button type="button" data-hold="-0.1,0" aria-label="Hold left 0.1">←</button>
+          <button type="button" data-hold="0.1,0" aria-label="Hold right 0.1">→</button>
+          <button type="button" data-hold="0,0.1" aria-label="Hold up 0.1">↑</button>
+          <button type="button" data-hold="0,-0.1" aria-label="Hold down 0.1">↓</button>
+          <button type="button" id="holdZero">0</button>
+        </div>
+      </div>
+      <div class="fp__row">
+        <label class="fp__lab" for="shLoad">Load</label>
+        <select id="shLoad">
+          <option value="match">.338 Match 300 gr</option>
+          <option value="vld">.338 Long Range 300 gr</option>
+          <option value="light">.338 Light 250 gr</option>
+        </select>
+      </div>
+
+      <div class="fp__go">
+        <button type="button" id="laseBtn">Range it</button>
+        <button type="button" id="sendBtn">Send it</button>
+        <button type="button" id="nextBtn">New plate</button>
+      </div>
+      <div class="log fp__log" id="fpLog" aria-live="polite"></div>
+    </div>
+  </div>
+
+  <table class="card" id="fpCard">
+    <caption id="fpCap">Dope card</caption>
+    <thead><tr><th>Range m</th><th>Elev mil</th><th>Wind mil per 1 m/s</th><th>Spin mil</th><th>TOF s</th></tr></thead>
+    <tbody></tbody>
+  </table>
+  <p class="note">Drill: range the plate, or mil it yourself (0.5 m plate: range = 500 ÷ its width in mils). Read the elevation for that range off the card and dial it. Estimate the wind, multiply by the card's wind column, and hold into it. Spin always pushes right, so add it to a left hold and take it off a right one. Send it, watch where the splash lands on the reticle, and correct by that much. The wind is not steady. Keys: arrows nudge the hold, W and S dial, space sends.</p>
+  <p class="note"><a href="./#solver">The full solver and range card</a> · <a href="./">Back to the range card</a></p>
+</section>
+</main>
+
+<footer class="foot">
+  <p>Code and original content: <a href="https://github.com/knoxy4/the-range/blob/main/LICENSE">Apache 2.0</a>. By <a href="https://github.com/knoxy4">knoxy4</a>. A toy and a testbed, not a finished game.</p>
+</footer>
+
+<script src="solver.js"></script>
+<script src="shoot.js"></script>
+</body>
+</html>
