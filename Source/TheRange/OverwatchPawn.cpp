@@ -273,6 +273,7 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 
 		// A held breath costs one: 4 s steady, then 3 s of bigger sway before the next hold (fun-factor audit, 2026-12-18:
 		// tapping Space every 4 s made the sway disappear).
+		if (PC->WasInputKeyJustPressed(EKeys::C) && !bCam) { ServerCourse(); }
 		if (PC->WasInputKeyJustPressed(EKeys::SpaceBar) && BreathHold <= 0.f && BreathRecover <= 0.f) { BreathHold = 4.f; }
 		if (BreathHold > 0.f) { BreathHold = FMath::Max(BreathHold - Dt, 0.f); if (BreathHold <= 0.f) { BreathRecover = 3.f; } }
 		else { BreathRecover = FMath::Max(BreathRecover - Dt, 0.f); }
@@ -1078,6 +1079,11 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 		GS->LastTof = Rep.TimeOfFlight;
 		GS->LastRangeM = Rep.RangeM;
 		GS->Score += Rep.Score;
+		{
+			const AOverwatchTarget* CourseT = R.bHit ? Cast<AOverwatchTarget>(R.Hit.GetActor()) : nullptr;
+			const bool bMover = CourseT && CourseT->GetKind() == EOverwatchTargetKind::Mover && Rep.HitKind == uint8(EOverwatchHitKind::Steel);
+			GS->CourseShot(Rep.Plate >= 0 ? 1 : bMover ? 2 : 0, Rep.Plate >= 0 ? Range->Plates()[Rep.Plate].RangeM : 0);
+		}
 		GS->ForceNetUpdate();   // the client's score lagged the host's by seconds (two-seat run, 2026-12-18)
 		if (Rep.Plate >= 0)
 		{

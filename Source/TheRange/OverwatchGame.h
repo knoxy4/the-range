@@ -5,6 +5,7 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/HUD.h"
+#include "OverwatchCourse.h"
 #include "OverwatchGame.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -165,6 +166,25 @@ public:
 	UPROPERTY(Replicated) float LastRangeM = 0.f;
 	UPROPERTY(Replicated) int32 Score = 0;
 	UPROPERTY(Replicated) FString LastCall;   // ow.Debug only: where the last round went, in the spotter's words
+
+	// Course of fire (OverwatchCourse.h, OverwatchCourseGlue.cpp): the server runs Course; these mirror it to both seats.
+	UPROPERTY(Replicated) uint8 CoursePhase = 0;
+	UPROPERTY(Replicated) int32 CourseStage = 0;
+	UPROPERTY(Replicated) int32 CourseRoundsLeft = 0;
+	UPROPERTY(Replicated) int32 CourseHits = 0;
+	UPROPERTY(Replicated) int32 CourseScore = 0;
+	UPROPERTY(Replicated) int32 CourseTotalHits = 0;
+	UPROPERTY(Replicated) float CourseEndsAt = 0.f;        // server world seconds: the brief's end, then par
+	UPROPERTY(Replicated) TArray<int32> CourseStages;      // per stage, OverwatchCourse::Pack(points, hits)
+	/** Server: start from free fire, abort a running course, clear a finished card. */
+	void CourseToggle();
+	/** Server: a round resolved. Kind is OverwatchCourse::EShot. */
+	void CourseShot(uint8 Kind, int32 PlateRangeM);
+	void CourseTick();
+
+private:
+	void CourseSync();
+	OverwatchCourse::FCourse Course;
 };
 
 /**
@@ -194,6 +214,9 @@ private:
 	UPROPERTY() TObjectPtr<AOverwatchRange> RangeActor;
 	TMap<TWeakObjectPtr<AController>, EOverwatchRole> Seats;
 };
+
+/** The course of fire's stage card and result card (OverwatchCourseGlue.cpp). */
+void OverwatchCourseDraw(AHUD& Hud, const AOverwatchGameState& GS, float W, float H, bool bGlassed);
 
 /** The glass: scope tube, mil reticle, the sniper's dials, the spotter's rangefinder readout. Each player sees only their own. */
 UCLASS()
