@@ -220,3 +220,7 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 ## Credits and licence
 
 Code and original content: Apache License 2.0 (`LICENSE`, `NOTICE`). Third-party content keeps its own licence and is not covered by Apache 2.0 (`CREDITS.md`): the Model 700 carbine mesh is by Stein Games (CC BY 4.0), the anatomy is Z-Anatomy / BodyParts3D (CC BY-SA 4.0, `Content/Overwatch/Anatomy`), and the fonts are Bebas Neue and IBM Plex (OFL 1.1). Packs you add from `FETCH_ASSETS.md` stay under their own terms and out of the repo.
+
+## Spotter wind call
+
+On the spotting scope, LEFT/RIGHT set a wind hold in mils (SHIFT for whole mils) and send it to the rifle's glass beside the lased range. When the round lands both seats see the call graded against the hold that round needed (wind plus spin drift). Playing alone as spotter, the server's shooter dials your call. The grading maths is plain C++ in `Source/TheRange/OverwatchWindCall.h`; test it with `g++ -std=c++17 -I Source/TheRange tools/wind_call_test/test.cpp -o wind_call_test && ./wind_call_test`.
