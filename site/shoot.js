@@ -10,6 +10,7 @@
   const HOLD_MAX = 5.5, DIAL_MAX = 30;
 
   const cv = $('#scope'), ctx = cv.getContext('2d');
+  const strBtn = $('#strBtn'), copyBtn = $('#copyBtn'), sndBtn = $('#sndBtn');
   const log = $('#fpLog'), sendBtn = $('#sendBtn'), laseBtn = $('#laseBtn'), nextBtn = $('#nextBtn'), loadSel = $('#shLoad');
   const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -19,11 +20,34 @@
   const sgn = (n) => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1);
   const angleFor = (r) => -Math.atan2(HIDE, r) * 180 / Math.PI;
 
-  const st = { range: 0, wind: 0, ranged: false, dial: 0, hx: 0, hy: 0, shots: 0, hits: 0, onPlate: 0, flight: null, marks: [], swing: 0 };
+  const STRING_PLATES = 5, STRING_ROUNDS = 3;
+  const st = { str: null, range: 0, wind: 0, ranged: false, dial: 0, hx: 0, hy: 0, shots: 0, hits: 0, onPlate: 0, flight: null, marks: [], swing: 0 };
   let W = 0, H = 0, ppm = 1, streaks = [], last = 0;
 
   // The wind you see is the wind the round gets: a base value with a slow gust on top.
   const windNow = (t) => st.wind * (1 + 0.16 * Math.sin(t / 3.1 + st.ph) + 0.08 * Math.sin(t / 1.27 + 2 * st.ph));
+
+  // ---- sound: off until asked for. The shot is heard at once, the strike only after it has walked back at the speed of sound. ----
+  let ac = null, soundOn = false;
+  function noise(dur, at, gain, freq) {
+    const n = Math.floor(ac.sampleRate * dur), buf = ac.createBuffer(1, n, ac.sampleRate), d = buf.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3);
+    const src = ac.createBufferSource(), f = ac.createBiquadFilter(), g = ac.createGain();
+    src.buffer = buf; f.type = 'lowpass'; f.frequency.value = freq; g.gain.value = gain;
+    src.connect(f); f.connect(g); g.connect(ac.destination); src.start(at);
+  }
+  function sndShot() { if (soundOn && ac) noise(0.35, ac.currentTime, 0.5, 1800); }
+  function sndStrike(hit, range) {
+    if (!soundOn || !ac) return;
+    const at = ac.currentTime + range / S.SPEED_OF_SOUND, far = clamp(600 / range, 0.25, 1);
+    if (!hit) { noise(0.25, at, 0.12 * far, 300); return; }
+    for (const [hz, amp, dec] of [[1180, 0.14, 1.1], [1870, 0.08, 0.8], [2950, 0.04, 0.5]]) {
+      const o = ac.createOscillator(), g = ac.createGain();
+      o.type = 'sine'; o.frequency.value = hz;
+      g.gain.setValueAtTime(amp * far, at); g.gain.exponentialRampToValueAtTime(0.0001, at + dec);
+      o.connect(g); g.connect(ac.destination); o.start(at); o.stop(at + dec + 0.05);
+    }
+  }
 
   function say(text, miss) {
     const p = document.createElement('p');
@@ -56,18 +80,19 @@
     $('#fpCard tbody').innerHTML = html;
   }
 
-  function newPlate(first) {
-    st.range = 500 + Math.floor(Math.random() * 1001);
-    st.wind = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 4.4);
+  function newPlate(first, spec) {
+    st.range = spec ? spec.range : 500 + Math.floor(Math.random() * 1001);
+    st.wind = spec ? spec.wind : (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 4.4);
     st.ph = Math.random() * 6.28;
     st.ranged = false; st.hx = 0; st.hy = 0; st.onPlate = 0; st.marks = []; st.flight = null; st.swing = 0;
     sendBtn.disabled = false; sendBtn.textContent = 'Send it';
-    if (!first) say('New plate. Range and wind unknown.');
+    if (spec) say(`Plate ${st.str.i + 1} of ${STRING_PLATES} is up. ${STRING_ROUNDS} rounds.`);
+    else if (!first) say('New plate. Range and wind unknown.');
     readouts(); card();
   }
 
   function send() {
-    if (st.flight) return;
+    if (st.flight || sendBtn.disabled) return;
     const load = S.LOADS[loadSel.value], t = performance.now() / 1000;
     const wind = windNow(t), sol = S.solve(load, st.range, angleFor(st.range), wind);
     // Where it lands, in mils from the plate centre (x right, y up): the hold, plus what the dial got wrong, plus drift.
@@ -77,7 +102,54 @@
     st.shots++;
     st.flight = { t0: t, tof: sol.tof, ix, iy, ax: st.hx, ay: st.hy, hit: Math.abs(ix) <= half && Math.abs(iy) <= half, arc: clamp(st.dial * 0.3, 0.4, 3.5) };
     sendBtn.disabled = true;
+    sndShot();
     readouts();
+  }
+
+  // ---- the string: five plates, near to far, three rounds each, one wind that shifts a little between plates ----
+  const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  function stringUI() {
+    const on = !!st.str;
+    strBtn.textContent = on ? 'Abandon string' : 'Five-plate string';
+    nextBtn.disabled = on; loadSel.disabled = on;
+  }
+  function startString() {
+    const base = (Math.random() < 0.5 ? -1 : 1) * (1 + Math.random() * 3.5), plates = [];
+    for (let i = 0; i < STRING_PLATES; i++) plates.push({ range: 500 + i * 200 + Math.floor(Math.random() * 200), wind: base * (0.75 + Math.random() * 0.5), rounds: 0, hit: false });
+    st.str = { i: 0, plates, t0: performance.now(), load: S.LOADS[loadSel.value].name };
+    st.shots = 0; st.hits = 0;
+    $('#fpResult').hidden = true;
+    stringUI(); newPlate(false, plates[0]);
+  }
+  function endString(done) {
+    const s = st.str; st.str = null; stringUI();
+    if (!done) { say('String abandoned.'); newPlate(false); return; }
+    const secs = (performance.now() - s.t0) / 1000;
+    const hit = s.plates.filter((p) => p.hit).length, rounds = s.plates.reduce((a, p) => a + p.rounds, 0);
+    const first = s.plates.filter((p) => p.hit && p.rounds === 1).length;
+    const lines = [`THE RANGE · five-plate string · ${s.load}`];
+    s.plates.forEach((p, i) => {
+      const marks = '○'.repeat(p.hit ? p.rounds - 1 : p.rounds) + (p.hit ? '●' : '');
+      lines.push(`${i + 1}  ${String(p.range).padStart(4)} m  ${marks.padEnd(STRING_ROUNDS)}  ${p.hit ? `hit, round ${p.rounds}` : 'missed'}`);
+    });
+    lines.push(`${hit}/${STRING_PLATES} plates · ${rounds} rounds · ${first} first-round · ${mmss(secs)}`);
+    lines.push('knoxy4.github.io/the-range/shoot.html');
+    $('#fpResultText').textContent = lines.join('\n');
+    $('#fpResult').hidden = false; copyBtn.textContent = 'Copy as text';
+    say(`String done: ${hit} of ${STRING_PLATES} plates with ${rounds} rounds in ${mmss(secs)}.`);
+    newPlate(true);
+  }
+  function stringShot(f) {
+    const s = st.str, p = s.plates[s.i];
+    p.rounds++; if (f.hit) p.hit = true;
+    if (!f.hit && p.rounds < STRING_ROUNDS) return;
+    if (!f.hit) say(`Plate ${s.i + 1} stands. Moving on.`, true);
+    sendBtn.disabled = true;
+    setTimeout(() => {
+      if (st.str !== s) return;
+      s.i++;
+      if (s.i >= STRING_PLATES) endString(true); else newPlate(false, s.plates[s.i]);
+    }, 1400);
   }
 
   function land(f) {
@@ -95,6 +167,8 @@
       say(`Shot ${st.shots}: splash ${[v, h].filter(Boolean).join(' and ')}. Measure it on the reticle and correct.`, true);
     }
     st.flight = null; sendBtn.disabled = false; sendBtn.textContent = 'Send it';
+    sndStrike(f.hit, st.range);
+    if (st.str) stringShot(f);
     readouts();
   }
 
@@ -228,7 +302,20 @@
     readouts(); card();
   });
   sendBtn.addEventListener('click', send);
-  nextBtn.addEventListener('click', () => newPlate(false));
+  nextBtn.addEventListener('click', () => { if (!st.str) newPlate(false); });
+  strBtn.addEventListener('click', () => { if (st.str) endString(false); else startString(); });
+  sndBtn.addEventListener('click', () => {
+    soundOn = !soundOn;
+    if (soundOn && !ac) { const AC = window.AudioContext || window.webkitAudioContext; if (AC) ac = new AC(); else soundOn = false; }
+    if (soundOn && ac.state === 'suspended') ac.resume();
+    sndBtn.textContent = soundOn ? 'Sound on' : 'Sound off'; sndBtn.setAttribute('aria-pressed', soundOn);
+  });
+  copyBtn.addEventListener('click', () => {
+    const text = $('#fpResultText').textContent;
+    const done = () => { copyBtn.textContent = 'Copied'; };
+    const manual = () => { const r = document.createRange(); r.selectNodeContents($('#fpResultText')); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); copyBtn.textContent = 'Selected, now copy'; };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(done, manual); else manual();
+  });
   loadSel.addEventListener('change', () => { card(); say(`Load: ${S.LOADS[loadSel.value].name}. New card.`); });
   window.addEventListener('keydown', (e) => {
     if (e.target && /^(SELECT|INPUT|BUTTON|A)$/.test(e.target.tagName) && e.key === ' ') return;
