@@ -24,6 +24,7 @@
 #include "OverwatchBallistics.h"
 #include "OverwatchMaterials.h"
 #include "OverwatchPawn.h"
+#include "OverwatchShotLog.h"
 #include "OverwatchTargets.h"
 #include "RollGround.h"
 #include "RollOpp.h"
@@ -1200,6 +1201,7 @@ void AOverwatchHUD::DrawHUD()
 	const float W = Canvas->SizeX, H = Canvas->SizeY;
 	const float Cx = W * 0.5f, Cy = H * 0.5f;
 	UFont* Font = GEngine ? GEngine->GetMediumFont() : nullptr;
+	OverwatchShotLog::DrawPage(this, W, H);   // hold B: the after-action page
 	const FLinearColor Ink(0.02f, 0.02f, 0.02f, 1.f);
 	const FLinearColor Lcd(0.9f, 0.3f, 0.1f, 1.f);
 
