@@ -257,6 +257,14 @@ protected:
 
 private:
 	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call, FVector_NetQuantize Mark);
+	/** The wind call (OverwatchWindCall.h): LEFT/RIGHT set a hold in mils, right positive, and it goes to the rifle's glass. */
+	UFUNCTION(Server, Reliable) void ServerWindCall(float Mils);
+	void PostCall();
+	FString RangeCall;                      // server: the last lase, so a wind call can ride on the same line
+public:
+	float WindCallMils = 0.f;               // owner and server
+	bool bWindCalled = false;
+private:
 	float LasedM = 0.f, LasedAngleDeg = 0.f, LaseShownUntil = 0.f;
 	bool bPrevLase = false;
 };

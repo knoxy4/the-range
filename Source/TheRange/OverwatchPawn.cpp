@@ -1,4 +1,5 @@
 #include "OverwatchPawn.h"
+#include "OverwatchWindCall.h"
 
 #include "Camera/CameraComponent.h"
 #include "Components/StaticMeshComponent.h"
@@ -757,6 +758,8 @@ void AOverwatchSniperPawn::TickSeat(float Dt, APlayerController* PC)
 			FRandomStream Err(1013 * ++AiShots);
 			ElevMils = FMath::RoundToFloat((Elev + Err.FRandRange(-0.1f, 0.1f)) * 10.f) * 0.1f;
 			WindMils = FMath::RoundToFloat(-Drift * 10.f) * 0.1f;
+			// A wind call is the whole hold (wind and spin): the shooter dials what the spotter called, right or wrong.
+			for (TActorIterator<AOverwatchSpotterPawn> Sp(GetWorld()); Sp; ++Sp) { if (Sp->bWindCalled) { WindMils = Sp->WindCallMils; break; } }
 			FRotator Los = Look; Los.Pitch += (ZeroMils + ElevMils) * MilToDeg; Los.Yaw += WindMils * MilToDeg;
 			UE_LOG(LogTheRange, Display, TEXT("OW solo spotter: shooter sends at %.0f m LOS, E %+.1f W %+.1f"), LosM, ElevMils, WindMils);
 			BoltBusyUntil = Now + FMath::Max(CvBolt.GetValueOnGameThread(), 0.2f) + 1.f;
@@ -1105,6 +1108,23 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 			GS->LastCall = FString::Printf(TEXT("no impact, %.0f m, tof %.2f s"), Rep.RangeM, Rep.TimeOfFlight);
 		}
 		UE_LOG(LogTheRange, Display, TEXT("OW shot %d: %s  [E %+.1f W %+.1f]"), GS->RoundsFired, *GS->LastCall, ElevMils, WindMils);
+		// Grade the spotter's wind call against the hold this round needed. It goes on both seats' glass when the round
+		// lands, never before: the call line shows from SpotterCallAt, set a flight time ahead.
+		if (R.RangeM > 50.f)
+		{
+			for (TActorIterator<AOverwatchSpotterPawn> Sp(World); Sp; ++Sp)
+			{
+				if (!Sp->bWindCalled) { continue; }
+				const FVector O(Origin), D(Dir);
+				const double Needed = OverwatchWindCall::NeededHoldMils(O.X, O.Y, D.X, D.Y, R.ImpactCm.X, R.ImpactCm.Y);
+				char Text[128];
+				OverwatchWindCall::GradeText(OverwatchWindCall::Grade(Sp->WindCallMils, Needed), Text, sizeof(Text));
+				GS->SpotterCall = FString(Text);
+				GS->SpotterCallAt = GS->GetServerWorldTimeSeconds() + Rep.TimeOfFlight;
+				UE_LOG(LogTheRange, Display, TEXT("OW wind call: %s"), *GS->SpotterCall);
+				break;
+			}
+		}
 	}
 
 	OverwatchShotLog::Record(World, Rep, FVector(Origin), FVector(Dir), ZeroMils, ElevMils, WindMils, LasedM);   // the logbook (after-action page, Saved/Overwatch CSV)
@@ -1246,13 +1266,32 @@ void AOverwatchSniperPawn::OnRoundLanded(FOverwatchShotReport Report)
 
 void AOverwatchSpotterPawn::ServerCall_Implementation(const FString& Call, FVector_NetQuantize Mark)
 {
-	if (AOverwatchGameState* GS = GetWorld()->GetGameState<AOverwatchGameState>())
-	{
-		GS->SpotterCall = Call;
-		GS->SpotterCallAt = GS->GetServerWorldTimeSeconds();
-		GS->ForceNetUpdate();
-	}
+	RangeCall = Call;
+	PostCall();
 	AOverwatchSniperPawn::AiRifleTake(GetWorld(), Mark);
+}
+
+void AOverwatchSpotterPawn::ServerWindCall_Implementation(float Mils)
+{
+	WindCallMils = float(OverwatchWindCall::Nudge(FMath::Clamp(Mils, -10.f, 10.f), 0));
+	bWindCalled = true;
+	PostCall();
+}
+
+void AOverwatchSpotterPawn::PostCall()
+{
+	AOverwatchGameState* GS = GetWorld()->GetGameState<AOverwatchGameState>();
+	if (!GS) { return; }
+	FString Line = RangeCall;
+	if (bWindCalled)
+	{
+		char Hold[16];
+		OverwatchWindCall::HoldText(WindCallMils, Hold, sizeof(Hold));
+		Line += FString::Printf(TEXT("%sWIND %s"), Line.IsEmpty() ? TEXT("") : TEXT("   "), *FString(Hold));
+	}
+	GS->SpotterCall = Line;
+	GS->SpotterCallAt = GS->GetServerWorldTimeSeconds();
+	GS->ForceNetUpdate();
 }
 
 void AOverwatchSniperPawn::AiRifleTake(UWorld* World, const FVector& Mark)
@@ -1306,13 +1345,17 @@ FString AOverwatchSpotterPawn::DeviceText() const
 		OverwatchBallistics::ZoneWind(0.f, Speed, Dir);   // the hide's zone only: downrange is still a read
 		Wind = FString::Printf(TEXT("   WIND %.1f m/s to %03.0f"), Speed, FRotator::ClampAxis(Dir));
 	}
+	// The spotter's own wind call: what is set, and the keys that set it.
+	char Hold[16];
+	OverwatchWindCall::HoldText(WindCallMils, Hold, sizeof(Hold));
+	const FString WindCallLine = FString::Printf(TEXT("\nWIND CALL %s%s   LEFT/RIGHT: call (SHIFT x10)"), *FString(Hold), bWindCalled ? TEXT("") : TEXT(" (not sent)"));
 	if (Now < LaseShownUntil)
 	{
 		return Kit.LrfLevel >= 2
-			? FString::Printf(TEXT("LRF %4.0f m   %+.1f deg   %4.1fx%s"), LasedM, LasedAngleDeg, Mag, *Wind)
-			: FString::Printf(TEXT("LRF %4.0f m   %4.1fx%s"), LasedM, Mag, *Wind);
+			? FString::Printf(TEXT("LRF %4.0f m   %+.1f deg   %4.1fx%s"), LasedM, LasedAngleDeg, Mag, *Wind) + WindCallLine
+			: FString::Printf(TEXT("LRF %4.0f m   %4.1fx%s"), LasedM, Mag, *Wind) + WindCallLine;
 	}
-	return FString::Printf(TEXT("LRF  ---- m   %4.1fx%s"), Mag, *Wind);
+	return FString::Printf(TEXT("LRF  ---- m   %4.1fx%s"), Mag, *Wind) + WindCallLine;
 }
 
 void AOverwatchSpotterPawn::TickSeat(float Dt, APlayerController* PC)
@@ -1321,6 +1364,16 @@ void AOverwatchSpotterPawn::TickSeat(float Dt, APlayerController* PC)
 	if (!IsLocallyControlled() || !PC) { return; }
 	const bool bLase = PC->IsInputKeyDown(EKeys::LeftMouseButton);
 	if (ARollKillCam::IsRunning(GetWorld()) || AOverwatchBulletCam::IsRunning(GetWorld())) { bPrevLase = bLase; return; }
+	// The wind call: a click left or right changes the hold and sends it to the rifle's glass.
+	{
+		const int32 Clicks = (PC->WasInputKeyJustPressed(EKeys::Right) ? 1 : 0) - (PC->WasInputKeyJustPressed(EKeys::Left) ? 1 : 0);
+		if (Clicks != 0)
+		{
+			WindCallMils = float(OverwatchWindCall::Nudge(WindCallMils, Clicks * (PC->IsInputKeyDown(EKeys::LeftShift) ? 10 : 1)));
+			bWindCalled = true;
+			ServerWindCall(WindCallMils);
+		}
+	}
 	if (bLase && !bPrevLase)
 	{
 		const FVector From = EyeLocation();
