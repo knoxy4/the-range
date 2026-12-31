@@ -25,6 +25,7 @@
 #include "OverwatchAnatomy.h"
 #include "OverwatchHdOpp.h"
 #include "OverwatchWound.h"
+#include "OverwatchShotLog.h"
 #include "TheRange.h"
 #include "TimerManager.h"
 #include "Components/SkeletalMeshComponent.h"
@@ -1100,6 +1101,7 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 		UE_LOG(LogTheRange, Display, TEXT("OW shot %d: %s  [E %+.1f W %+.1f]"), GS->RoundsFired, *GS->LastCall, ElevMils, WindMils);
 	}
 
+	OverwatchShotLog::Record(World, Rep, FVector(Origin), FVector(Dir), ZeroMils, ElevMils, WindMils, LasedM);   // the logbook (after-action page, Saved/Overwatch CSV)
 	MulticastShot(Rep);
 }
 
