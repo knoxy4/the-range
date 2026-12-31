@@ -904,6 +904,7 @@ void AOverwatchSniperPawn::Fire()
 	RecoilYawV += R * FMath::Sqrt(K) * FMath::FRandRange(0.1f, 0.4f);   // walks right, like a right-hander's string
 	RecoilRollV += FMath::FRandRange(8.f, 16.f) * FMath::Sqrt(K) * 0.1f;
 	RigBackV += 90.f; RigUpV += 40.f; RigPitchV += 60.f;
+	if (!HasAuthority()) { ServerDope(ElevMils, WindMils, LasedM); }   // reliable and ordered: it lands before the shot
 	ServerFire(Origin, Dir);
 }
 
@@ -1131,8 +1132,14 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 	MulticastShot(Rep);
 }
 
+void AOverwatchSniperPawn::ServerDope_Implementation(float Elev, float Wind, float Lased)
+{
+	ElevMils = FMath::Clamp(Elev, -5.f, 30.f); WindMils = FMath::Clamp(Wind, -10.f, 10.f); LasedM = FMath::Clamp(Lased, 0.f, 10000.f);
+}
+
 void AOverwatchSniperPawn::MulticastShot_Implementation(const FOverwatchShotReport& Report)
 {
+	OverwatchShotLog::ClientPage(GetWorld(), Report.LogPage);
 	PlayShot(Report);
 }
 

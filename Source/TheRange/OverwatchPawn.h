@@ -41,6 +41,7 @@ struct FOverwatchShotReport
 	UPROPERTY() float WoundCm = 30.f;
 	UPROPERTY() bool bExited = true;
 	UPROPERTY() TArray<int32> HitPieces;
+	UPROPERTY() FString LogPage;        // the logbook's after-action page as of this round (OverwatchShotLog), so a client can read it
 	// a body hit, for the client's own copy of that body (bodies build locally on every machine, by RangeId)
 	UPROPERTY() int32 OppId = -1;
 	UPROPERTY() FName OppBone;
@@ -203,6 +204,7 @@ private:
 	FVector MuzzleLocal = FVector(103.f, 6.f, -8.f);   // rig space: where the blast and the kill-cam's muzzle are
 	uint32 KitRev = 0;
 	UFUNCTION(NetMulticast, Reliable) void MulticastShot(const FOverwatchShotReport& Report);
+	UFUNCTION(Server, Reliable) void ServerDope(float Elev, float Wind, float Lased);   // the dial and lase behind the next ServerFire, for the logbook
 	void PlayShot(const FOverwatchShotReport& Report);
 	void OnRoundLanded(FOverwatchShotReport Report);
 

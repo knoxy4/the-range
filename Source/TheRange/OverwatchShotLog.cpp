@@ -51,7 +51,7 @@ namespace
 	}
 }
 
-void OverwatchShotLog::Record(UWorld* World, const FOverwatchShotReport& Rep, const FVector& OriginCm, const FVector& BoreDir, float ZeroMils, float ElevMils, float WindMils, float LasedM)
+void OverwatchShotLog::Record(UWorld* World, FOverwatchShotReport& Rep, const FVector& OriginCm, const FVector& BoreDir, float ZeroMils, float ElevMils, float WindMils, float LasedM)
 {
 	if (!World) { return; }
 	if (GBook.World.Get() != World)
@@ -118,6 +118,15 @@ void OverwatchShotLog::Record(UWorld* World, const FOverwatchShotReport& Rep, co
 	}
 	GBook.Shots.push_back(S);
 	Rebuild();
+	Rep.LogPage = FString::Join(GBook.Page, TEXT("\n"));
+}
+
+void OverwatchShotLog::ClientPage(UWorld* World, const FString& Page)
+{
+	if (!World || World->GetNetMode() != NM_Client || Page.IsEmpty()) { return; }
+	GBook.World = World;
+	GBook.Page.Reset();
+	Page.ParseIntoArray(GBook.Page, TEXT("\n"), false);
 }
 
 void OverwatchShotLog::DrawPage(AHUD* Hud, float W, float H)
@@ -141,16 +150,24 @@ void OverwatchShotLog::DrawPage(AHUD* Hud, float W, float H)
 		Local.Add(World->GetNetMode() == NM_Client ? TEXT("The host keeps the logbook.") : TEXT("No rounds fired."));
 		Lines = &Local;
 	}
+	// The small font is proportional: each character goes in its own fixed cell so the table's columns line up.
 	const float Scale = FMath::Clamp(H / 900.f, 1.f, 2.f);
-	float MaxW = 0.f, LineH = 14.f;
-	for (const FString& L : *Lines) { float TW = 0.f, TH = 0.f; Hud->GetTextSize(L.IsEmpty() ? FString(TEXT(" ")) : L, TW, TH, Font, Scale); MaxW = FMath::Max(MaxW, TW); LineH = FMath::Max(LineH, TH); }
-	LineH += 3.f;
-	const float BoxW = MaxW + 40.f, BoxH = LineH * Lines->Num() + 30.f;
+	float CellW = 8.f, LineH = 14.f;
+	Hud->GetTextSize(TEXT("M"), CellW, LineH, Font, Scale);
+	CellW = FMath::Max(CellW, 4.f); LineH = FMath::Max(LineH, 8.f) + 3.f;
+	int32 MaxLen = 0;
+	for (const FString& L : *Lines) { MaxLen = FMath::Max(MaxLen, L.Len()); }
+	const float BoxW = CellW * MaxLen + 40.f, BoxH = LineH * Lines->Num() + 30.f;
 	const float X = (W - BoxW) * 0.5f, Y = FMath::Max((H - BoxH) * 0.5f, 10.f);
 	Hud->DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X, Y, BoxW, BoxH);
 	for (int32 I = 0; I < Lines->Num(); ++I)
 	{
-		const FLinearColor C = I == 0 ? FLinearColor(0.95f, 0.75f, 0.3f, 1.f) : FLinearColor(0.9f, 0.9f, 0.85f, 1.f);
-		Hud->DrawText((*Lines)[I], C, X + 20.f, Y + 15.f + LineH * I, Font, Scale);
+		const FLinearColor Ink = I == 0 ? FLinearColor(0.95f, 0.75f, 0.3f, 1.f) : FLinearColor(0.9f, 0.9f, 0.85f, 1.f);
+		const FString& Line = (*Lines)[I];
+		for (int32 K = 0; K < Line.Len(); ++K)
+		{
+			if (Line[K] == TEXT(' ')) { continue; }
+			Hud->DrawText(Line.Mid(K, 1), Ink, X + 20.f + CellW * K, Y + 15.f + LineH * I, Font, Scale);
+		}
 	}
 }
