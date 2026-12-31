@@ -147,7 +147,7 @@ void OverwatchShotLog::DrawPage(AHUD* Hud, float W, float H)
 	if (GBook.World.Get() != World || GBook.Page.Num() == 0)
 	{
 		Local.Add(TEXT("AFTER ACTION"));
-		Local.Add(World->GetNetMode() == NM_Client ? TEXT("The host keeps the logbook.") : TEXT("No rounds fired."));
+		Local.Add(World->GetNetMode() == NM_Client ? TEXT("The host keeps the book. The page arrives with the next round.") : TEXT("No rounds fired yet. Every round sent goes in the book."));
 		Lines = &Local;
 	}
 	// The small font is proportional: each character goes in its own fixed cell so the table's columns line up.
@@ -159,11 +159,16 @@ void OverwatchShotLog::DrawPage(AHUD* Hud, float W, float H)
 	for (const FString& L : *Lines) { MaxLen = FMath::Max(MaxLen, L.Len()); }
 	const float BoxW = CellW * MaxLen + 40.f, BoxH = LineH * Lines->Num() + 30.f;
 	const float X = (W - BoxW) * 0.5f, Y = FMath::Max((H - BoxH) * 0.5f, 10.f);
+	const FLinearColor Amber(0.95f, 0.75f, 0.3f, 1.f);   // the HUD's own accent and inks
 	Hud->DrawRect(FLinearColor(0.f, 0.f, 0.f, 0.8f), X, Y, BoxW, BoxH);
+	Hud->DrawRect(Amber, X, Y, BoxW, 3.f);
 	for (int32 I = 0; I < Lines->Num(); ++I)
 	{
-		const FLinearColor Ink = I == 0 ? FLinearColor(0.95f, 0.75f, 0.3f, 1.f) : FLinearColor(0.9f, 0.9f, 0.85f, 1.f);
 		const FString& Line = (*Lines)[I];
+		FLinearColor Ink(0.9f, 0.9f, 0.85f, 1.f);
+		if (I == 0 || Line.StartsWith(TEXT("RANGE BAND")) || Line.StartsWith(TEXT("  #"))) { Ink = Amber; }
+		else if (Line.Contains(TEXT("  HIT "))) { Ink = FLinearColor(0.75f, 0.95f, 0.75f, 1.f); }
+		else if (Line.Contains(TEXT("  MISS"))) { Ink = FLinearColor(0.95f, 0.6f, 0.5f, 1.f); }
 		for (int32 K = 0; K < Line.Len(); ++K)
 		{
 			if (Line[K] == TEXT(' ')) { continue; }
