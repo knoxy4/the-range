@@ -1121,9 +1121,23 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 				const double Needed = OverwatchWindCall::NeededHoldMils(O.X, O.Y, D.X, D.Y, R.ImpactCm.X, R.ImpactCm.Y);
 				char Text[128];
 				OverwatchWindCall::GradeText(OverwatchWindCall::Grade(Sp->WindCallMils, Needed), Text, sizeof(Text));
-				GS->SpotterCall = FString(Text);
-				GS->SpotterCallAt = GS->GetServerWorldTimeSeconds() + Rep.TimeOfFlight;
-				UE_LOG(LogTheRange, Display, TEXT("OW wind call: %s"), *GS->SpotterCall);
+				// Post it once the round is down and no cam is playing over the glass, so its eight seconds are readable.
+				const FString Line(Text);
+				UE_LOG(LogTheRange, Display, TEXT("OW wind call: %s"), *Line);
+				TWeakObjectPtr<AOverwatchSniperPawn> Self(this);
+				World->GetTimerManager().SetTimer(WindGradeTimer, FTimerDelegate::CreateLambda([Self, Line]()
+				{
+					AOverwatchSniperPawn* Me = Self.Get();
+					UWorld* W = Me ? Me->GetWorld() : nullptr;
+					if (!W || ARollKillCam::IsRunning(W) || AOverwatchBulletCam::IsRunning(W)) { return; }
+					if (AOverwatchGameState* State = W->GetGameState<AOverwatchGameState>())
+					{
+						State->SpotterCall = Line;
+						State->SpotterCallAt = State->GetServerWorldTimeSeconds();
+						State->ForceNetUpdate();
+					}
+					W->GetTimerManager().ClearTimer(Me->WindGradeTimer);
+				}), 0.25f, true, FMath::Max(Rep.TimeOfFlight, 0.05f) + (Rep.bCam ? 0.75f : 0.f));   // a cam starts at the landing: let it
 				break;
 			}
 		}
