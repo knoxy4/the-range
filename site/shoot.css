@@ -48,3 +48,13 @@
 .fp__result[hidden] { display: none; }
 .fp__result pre { margin: 0; font: 400 13px/1.55 var(--mono); white-space: pre; overflow-x: auto; max-width: 100%; }
 @media (max-width: 600px) { .fp__result pre { font-size: 11px; } }
+
+.fp__steps { list-style: none; counter-reset: step; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, 1fr); border: 1px solid var(--rule); border-bottom: 0; font: 400 12.5px/1.45 var(--mono); color: var(--soft); }
+.fp__steps li { counter-increment: step; padding: 10px 14px; border-right: 1px solid var(--hair); }
+.fp__steps li:last-child { border-right: 0; }
+.fp__steps li::before { content: counter(step); display: inline-block; font-weight: 600; color: var(--ink); border: 1px solid var(--ink); padding: 0 5px; margin-right: 8px; }
+.fp__steps b { color: var(--ink); font-weight: 600; }
+.fp__scope canvas:focus-visible { outline: 2px solid var(--red); outline-offset: 3px; }
+.fp__btns button:active, .fp__go button:active, .fp__more button:active { background: var(--red); border-color: var(--red); color: var(--paper); }
+@media (max-width: 960px) { .fp__steps { grid-template-columns: 1fr 1fr; } .fp__steps li:nth-child(2) { border-right: 0; } .fp__steps li:nth-child(-n+2) { border-bottom: 1px solid var(--hair); } }
+@media (max-width: 600px) { .fp__steps { grid-template-columns: 1fr; font-size: 12px; } .fp__steps li { border-right: 0; border-bottom: 1px solid var(--hair); padding: 7px 10px; } .fp__steps li:last-child { border-bottom: 0; } }
