@@ -86,7 +86,7 @@ void OverwatchCourseDraw(AHUD& Hud, const AOverwatchGameState& GS, float W, floa
 		StatusLine(Phase, StageIndex, GS.CourseRoundsLeft, GS.CourseHits, double(GS.CourseEndsAt) - double(GS.GetServerWorldTimeSeconds()), Buf, sizeof(Buf));
 		// Behind the glass: the clock and the rounds only, small, in the corner. No score on the glass.
 		Y += Line(UTF8_TO_TCHAR(Buf), X, Y, bGlassed ? 0.9f : 1.2f, Ink);
-		if (!bGlassed || Phase == EPhase::Brief) { Y += Line(UTF8_TO_TCHAR(Stage(StageIndex).Brief), X, Y, 1.f, Dim); }
+		if (!bGlassed || Phase == EPhase::Brief) { Y += Line(UTF8_TO_TCHAR(OverwatchCourse::Stage(StageIndex).Brief), X, Y, 1.f, Dim); }
 		if (!bGlassed)
 		{
 			Y += Line(FString::Printf(TEXT("COURSE  %d pts   stage %d of %d   C aborts"), GS.CourseScore, StageIndex + 1, NumStages), X, Y, 0.9f, Dim);
@@ -99,9 +99,9 @@ void OverwatchCourseDraw(AHUD& Hud, const AOverwatchGameState& GS, float W, floa
 	Y += Line(TEXT("COURSE OF FIRE  -  RESULT"), X, Y, 1.4f, Ink);
 	for (int32 I = 0; I < NumStages && I < GS.CourseStages.Num(); ++I)
 	{
-		const FStage& St = Stage(I);
+		const FStage& St = OverwatchCourse::Stage(I);
 		Y += Line(FString::Printf(TEXT("%d  %-12s  %d/%d hits   %4d pts"), I + 1, *FString(St.Name), PackedHits(GS.CourseStages[I]), St.HitsToClear, PackedPoints(GS.CourseStages[I])), X, Y, 1.1f, Dim);
 	}
-	Y += Line(FString::Printf(TEXT("TOTAL  %d pts   %d/%d hits   %s"), GS.CourseScore, GS.CourseTotalHits, MaxHits, *FString(Grade(GS.CourseTotalHits))), X, Y, 1.3f, Ink);
+	Y += Line(FString::Printf(TEXT("TOTAL  %d pts   %d/%d hits   %s"), GS.CourseScore, GS.CourseTotalHits, MaxHits, *FString(OverwatchCourse::Grade(GS.CourseTotalHits))), X, Y, 1.3f, Ink);
 	Line(TEXT("C  clear the card (free fire)"), X, Y, 0.9f, Dim);
 }
