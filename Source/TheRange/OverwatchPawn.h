@@ -233,6 +233,7 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flash;
 	float FlashUntil = 0.f;
 	TArray<FTimerHandle> Landings;
+	FTimerHandle WindGradeTimer;            // server: posts the wind call's grade once the round is down and the cams are done
 };
 
 /**
