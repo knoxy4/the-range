@@ -1,0 +1,254 @@
+// Firing point for shoot.html. Flies every round with solver.js (the port of OverwatchBallistics.cpp).
+(function () {
+  'use strict';
+  const $ = (s) => document.querySelector(s);
+  const S = window.RangeSolver;
+  const INK = '#1c1b18', SOFT = '#5f5a50', HAIR = '#b9b2a2', RED = '#b0281c', PAPER = '#f3efe5', STEEL = '#d8d2c3';
+  const VIEW = 6.5;            // mils from the centre of the scope to its edge
+  const PLATE = 0.5;           // m, square
+  const HIDE = 200;            // m above the valley floor
+  const HOLD_MAX = 5.5, DIAL_MAX = 30;
+
+  const cv = $('#scope'), ctx = cv.getContext('2d');
+  const log = $('#fpLog'), sendBtn = $('#sendBtn'), laseBtn = $('#laseBtn'), nextBtn = $('#nextBtn'), loadSel = $('#shLoad');
+  const still = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  const r1 = (v) => Math.round(v * 10) / 10;
+  const gauss = () => { let u = 0; while (!u) u = Math.random(); return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * Math.random()); };
+  const sgn = (n) => (n >= 0 ? '+' : '−') + Math.abs(n).toFixed(1);
+  const angleFor = (r) => -Math.atan2(HIDE, r) * 180 / Math.PI;
+
+  const st = { range: 0, wind: 0, ranged: false, dial: 0, hx: 0, hy: 0, shots: 0, hits: 0, onPlate: 0, flight: null, marks: [], swing: 0 };
+  let W = 0, H = 0, ppm = 1, streaks = [], last = 0;
+
+  // The wind you see is the wind the round gets: a base value with a slow gust on top.
+  const windNow = (t) => st.wind * (1 + 0.16 * Math.sin(t / 3.1 + st.ph) + 0.08 * Math.sin(t / 1.27 + 2 * st.ph));
+
+  function say(text, miss) {
+    const p = document.createElement('p');
+    if (miss) p.className = 'miss';
+    p.textContent = text; log.prepend(p);
+    while (log.children.length > 5) log.lastChild.remove();
+  }
+
+  function readouts() {
+    $('#rdRange').textContent = st.ranged ? `${st.range} m` : '?';
+    $('#rdAngle').textContent = st.ranged ? `${Math.abs(angleFor(st.range)).toFixed(1)}° down` : 'not ranged';
+    $('#rdDial').textContent = `E ${sgn(st.dial)}`;
+    $('#rdClicks').textContent = `${Math.round(Math.abs(st.dial) * 10)} clicks`;
+    const hx = r1(st.hx), hy = r1(st.hy);
+    $('#rdHold').textContent = hx ? `${Math.abs(hx).toFixed(1)} ${hx < 0 ? 'L' : 'R'}` : '0.0';
+    $('#rdHoldV').textContent = hy ? `${Math.abs(hy).toFixed(1)} ${hy > 0 ? 'high' : 'low'}` : (hx ? 'level' : 'centre');
+    $('#rdShots').textContent = st.shots;
+    $('#rdHits').textContent = `${st.hits} hit${st.hits === 1 ? '' : 's'}`;
+  }
+
+  function card() {
+    const load = S.LOADS[loadSel.value];
+    $('#fpCap').textContent = `Dope card · ${load.name} · ${load.mv} m/s · G7 ${load.bc.toFixed(2)} · zero 100 m · from the hide`;
+    const near = st.ranged ? Math.round(st.range / 100) * 100 : 0;
+    let html = '';
+    for (let r = 500; r <= 1500; r += 100) {
+      const a = angleFor(r), o0 = S.solve(load, r, a, 0), o1 = S.solve(load, r, a, 1);
+      html += `<tr${r === near ? ' class="sel"' : ''}><td>${r}</td><td>${o0.elev.toFixed(1)}</td><td>${(o1.windHold - o0.windHold).toFixed(2)}</td><td>${o0.spinMils.toFixed(2)} R</td><td>${o0.tof.toFixed(2)}</td></tr>`;
+    }
+    $('#fpCard tbody').innerHTML = html;
+  }
+
+  function newPlate(first) {
+    st.range = 500 + Math.floor(Math.random() * 1001);
+    st.wind = (Math.random() < 0.5 ? -1 : 1) * (0.6 + Math.random() * 4.4);
+    st.ph = Math.random() * 6.28;
+    st.ranged = false; st.hx = 0; st.hy = 0; st.onPlate = 0; st.marks = []; st.flight = null; st.swing = 0;
+    sendBtn.disabled = false; sendBtn.textContent = 'Send it';
+    if (!first) say('New plate. Range and wind unknown.');
+    readouts(); card();
+  }
+
+  function send() {
+    if (st.flight) return;
+    const load = S.LOADS[loadSel.value], t = performance.now() / 1000;
+    const wind = windNow(t), sol = S.solve(load, st.range, angleFor(st.range), wind);
+    // Where it lands, in mils from the plate centre (x right, y up): the hold, plus what the dial got wrong, plus drift.
+    const ix = st.hx + sol.windHold + gauss() * 0.04;
+    const iy = st.hy + (st.dial - sol.elev) + gauss() * 0.04;
+    const half = (PLATE / 2) / st.range * 1000;
+    st.shots++;
+    st.flight = { t0: t, tof: sol.tof, ix, iy, ax: st.hx, ay: st.hy, hit: Math.abs(ix) <= half && Math.abs(iy) <= half, arc: clamp(st.dial * 0.3, 0.4, 3.5) };
+    sendBtn.disabled = true;
+    readouts();
+  }
+
+  function land(f) {
+    st.marks.push({ x: f.ix, y: f.iy, hit: f.hit });
+    if (st.marks.length > 6) st.marks.shift();
+    if (f.hit) {
+      st.hits++; st.onPlate++; st.swing = 1;
+      say(`Shot ${st.shots}: hit at ${st.range} m after ${f.tof.toFixed(2)} s. The ring gets back to you ${(st.range / S.SPEED_OF_SOUND).toFixed(1)} s later.`);
+    } else if (Math.hypot(f.ix - f.ax, f.iy - f.ay) > VIEW * 1.6) {
+      say(`Shot ${st.shots}: no splash seen. Nowhere near. Check the dial against the card.`, true);
+    } else {
+      const half = (PLATE / 2) / st.range * 1000;
+      const v = Math.abs(f.iy) > half ? (f.iy > 0 ? 'high' : 'low') : '';
+      const h = Math.abs(f.ix) > half ? (f.ix > 0 ? 'right' : 'left') : '';
+      say(`Shot ${st.shots}: splash ${[v, h].filter(Boolean).join(' and ')}. Measure it on the reticle and correct.`, true);
+    }
+    st.flight = null; sendBtn.disabled = false; sendBtn.textContent = 'Send it';
+    readouts();
+  }
+
+  // ---- drawing. Scope coordinates are mils from the reticle centre, x right, y up. ----
+  function size() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    W = cv.clientWidth; H = cv.clientHeight || W;
+    cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ppm = (W / 2) / VIEW;
+    streaks = [];
+    for (let i = 0; i < 46; i++) streaks.push({ x: (Math.random() * 2 - 1) * VIEW, y: Math.random(), s: 0.6 + Math.random() * 0.8 });
+  }
+  const X = (m) => W / 2 + m * ppm, Y = (m) => H / 2 - m * ppm;
+
+  function drawWorld(t, dt) {
+    const ox = -st.hx, oy = -st.hy;                 // plate centre in scope mils
+    const m = 1000 / st.range;                       // mils per metre at the plate
+    const half = PLATE / 2 * m, ground = oy - (1.2 * m);
+    const w = windNow(t);
+    // ground line and a little hatch
+    ctx.strokeStyle = HAIR; ctx.lineWidth = 1; ctx.beginPath();
+    ctx.moveTo(0, Y(ground) + .5); ctx.lineTo(W, Y(ground) + .5); ctx.stroke();
+    ctx.beginPath();
+    for (let i = -14; i <= 14; i++) { const gx = X(ox + i * 1.1 + 0.3); ctx.moveTo(gx, Y(ground) + 4); ctx.lineTo(gx - 5, Y(ground) + 10); }
+    ctx.stroke();
+    // far ridge
+    ctx.beginPath();
+    for (let i = -20; i <= 20; i++) { const rx = ox + i * 0.8, ry = oy + 2.6 + 0.5 * Math.sin(i * 0.9) + 0.25 * Math.sin(i * 2.3); i === -20 ? ctx.moveTo(X(rx), Y(ry)) : ctx.lineTo(X(rx), Y(ry)); }
+    ctx.stroke();
+    // post and plate
+    ctx.strokeStyle = INK; ctx.lineWidth = Math.max(1, 0.06 * m * ppm);
+    ctx.beginPath(); ctx.moveTo(X(ox), Y(ground)); ctx.lineTo(X(ox), Y(oy + half + 0.15 * m)); ctx.stroke();
+    const sw = st.swing * Math.sin(t * 18) * 0.12 * half;
+    ctx.fillStyle = STEEL; ctx.lineWidth = 1.5;
+    ctx.fillRect(X(ox - half) + sw * ppm, Y(oy + half), 2 * half * ppm, 2 * half * ppm);
+    ctx.strokeRect(X(ox - half) + sw * ppm, Y(oy + half), 2 * half * ppm, 2 * half * ppm);
+    st.swing = Math.max(0, st.swing - dt * 0.6);
+    // flag: 3 m pole, 4 m left of the plate. Lifts ~9 degrees per m/s, streams downwind.
+    const px = ox - 4 * m, top = ground + 3 * m, len = 1.3 * m;
+    ctx.lineWidth = Math.max(1, 0.05 * m * ppm);
+    ctx.beginPath(); ctx.moveTo(X(px), Y(ground)); ctx.lineTo(X(px), Y(top)); ctx.stroke();
+    const lift = clamp(Math.abs(w) * 9, 0, 88) * Math.PI / 180, dir = w >= 0 ? 1 : -1;
+    const flut = still ? 0 : 0.07 * Math.sin(t * (4 + Math.abs(w)));
+    const a = lift + flut, ex = px + dir * Math.sin(a) * len, ey = top - Math.cos(a) * len;
+    const fw = 0.45 * m;
+    ctx.fillStyle = RED; ctx.beginPath();
+    ctx.moveTo(X(px), Y(top)); ctx.lineTo(X(ex), Y(ey));
+    ctx.lineTo(X(ex - dir * Math.cos(a) * fw), Y(ey - Math.sin(a) * fw)); ctx.lineTo(X(px), Y(top - fw));
+    ctx.closePath(); ctx.fill();
+    // mirage: short streaks that rise straight up in still air and lie over and run with the wind.
+    const tilt = Math.atan2(w, 1.6), band = 3.2;
+    ctx.strokeStyle = SOFT; ctx.lineWidth = 1; ctx.globalAlpha = 0.55; ctx.beginPath();
+    for (const p of streaks) {
+      if (!still) {
+        p.x += Math.sin(tilt) * (0.5 + Math.abs(w) * 0.55) * p.s * dt;
+        p.y += Math.cos(tilt) * 0.5 * p.s * dt / band;
+        if (p.y > 1) { p.y -= 1; p.x = (Math.random() * 2 - 1) * VIEW; }
+        if (p.x > VIEW) p.x -= 2 * VIEW; else if (p.x < -VIEW) p.x += 2 * VIEW;
+      }
+      const sx = X(p.x), sy = Y(ground + p.y * band), l = 9 * p.s, wob = still ? 0 : 1.5 * Math.sin(t * 7 + p.x * 3);
+      ctx.moveTo(sx, sy); ctx.quadraticCurveTo(sx + Math.sin(tilt) * l * 0.5 + wob, sy - Math.cos(tilt) * l * 0.5, sx + Math.sin(tilt) * l, sy - Math.cos(tilt) * l);
+    }
+    ctx.stroke(); ctx.globalAlpha = 1;
+    // earlier strikes
+    for (const k of st.marks) {
+      const kx = X(ox + k.x), ky = Y(oy + k.y);
+      if (k.hit) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(kx, ky, Math.max(1.5, 0.03 * m * ppm), 0, 6.3); ctx.fill(); }
+      else { ctx.strokeStyle = RED; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(kx - 4, ky - 4); ctx.lineTo(kx + 4, ky + 4); ctx.moveTo(kx + 4, ky - 4); ctx.lineTo(kx - 4, ky + 4); ctx.stroke(); }
+    }
+    // the round on its way: trace climbs over the line of sight and falls in
+    const f = st.flight;
+    if (f) {
+      const u = clamp((t - f.t0) / f.tof, 0, 1);
+      const bx = ox + f.ax + (f.ix - f.ax) * u * u, by = oy + f.ay + (f.iy - f.ay) * u + Math.sin(Math.PI * u) * f.arc;
+      ctx.fillStyle = RED; ctx.beginPath(); ctx.arc(X(bx), Y(by), Math.max(1.2, 4 * (1 - u)), 0, 6.3); ctx.fill();
+    }
+  }
+
+  function drawReticle() {
+    ctx.strokeStyle = INK; ctx.fillStyle = SOFT; ctx.lineWidth = 1;
+    ctx.beginPath();
+    const gap = 0.12;
+    ctx.moveTo(X(-VIEW), Y(0) + .5); ctx.lineTo(X(-gap), Y(0) + .5); ctx.moveTo(X(gap), Y(0) + .5); ctx.lineTo(X(VIEW), Y(0) + .5);
+    ctx.moveTo(X(0) + .5, Y(VIEW)); ctx.lineTo(X(0) + .5, Y(gap)); ctx.moveTo(X(0) + .5, Y(-gap)); ctx.lineTo(X(0) + .5, Y(-VIEW));
+    for (let i = -12; i <= 12; i++) {
+      if (!i) continue;
+      const v = i / 2, l = i % 2 ? 0.12 : (i % 10 ? 0.25 : 0.45);
+      ctx.moveTo(Math.round(X(v)) + .5, Y(l)); ctx.lineTo(Math.round(X(v)) + .5, Y(-l));
+      ctx.moveTo(X(-l), Math.round(Y(v)) + .5); ctx.lineTo(X(l), Math.round(Y(v)) + .5);
+    }
+    ctx.stroke();
+    ctx.fillStyle = INK; ctx.fillRect(X(0) - 1, Y(0) - 1, 2, 2);
+    ctx.fillStyle = SOFT; ctx.font = `${Math.max(9, Math.min(12, W / 40))}px "Plex Mono", monospace`; ctx.textAlign = 'center';
+    for (const i of [-4, -2, 2, 4]) { ctx.fillText(Math.abs(i), X(i), Y(-0.75)); ctx.fillText(Math.abs(i), X(0.8), Y(i) + 4); }
+  }
+
+  function frame(now) {
+    const t = now / 1000, dt = Math.min(0.05, t - last); last = t;
+    ctx.fillStyle = PAPER; ctx.fillRect(0, 0, W, H);
+    ctx.save(); ctx.beginPath(); ctx.arc(W / 2, H / 2, W / 2 - 1, 0, 6.3); ctx.clip();
+    drawWorld(t, dt); drawReticle();
+    ctx.restore();
+    const f = st.flight;
+    if (f) {
+      const left = f.tof - (t - f.t0);
+      if (left <= 0) land(f); else sendBtn.textContent = `${left.toFixed(1)} s`;
+    }
+    requestAnimationFrame(frame);
+  }
+
+  // ---- input ----
+  function setHold(x, y) { st.hx = clamp(x, -HOLD_MAX, HOLD_MAX); st.hy = clamp(y, -HOLD_MAX, HOLD_MAX); readouts(); }
+  function dial(d) { st.dial = clamp(Math.round((st.dial + d) * 10) / 10, 0, DIAL_MAX); readouts(); }
+
+  let drag = null;
+  cv.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, hx: st.hx, hy: st.hy }; cv.setPointerCapture(e.pointerId); });
+  cv.addEventListener('pointermove', (e) => {
+    if (!drag) return;
+    // Drag the picture: the plate follows the finger under a fixed reticle. Half speed for fine control.
+    setHold(drag.hx - (e.clientX - drag.x) / ppm * 0.5, drag.hy + (e.clientY - drag.y) / ppm * 0.5);
+  });
+  const drop = () => { drag = null; };
+  cv.addEventListener('pointerup', drop); cv.addEventListener('pointercancel', drop);
+
+  document.querySelectorAll('[data-dial]').forEach((b) => b.addEventListener('click', () => dial(+b.dataset.dial)));
+  document.querySelectorAll('[data-hold]').forEach((b) => b.addEventListener('click', () => { const [x, y] = b.dataset.hold.split(',').map(Number); setHold(r1(st.hx + x), r1(st.hy + y)); }));
+  $('#holdZero').addEventListener('click', () => setHold(0, 0));
+  laseBtn.addEventListener('click', () => {
+    if (!st.ranged) { st.ranged = true; say(`Ranged: ${st.range} m, ${Math.abs(angleFor(st.range)).toFixed(1)}° down. Plate is ${(PLATE / st.range * 1000).toFixed(2)} mil wide.`); }
+    readouts(); card();
+  });
+  sendBtn.addEventListener('click', send);
+  nextBtn.addEventListener('click', () => newPlate(false));
+  loadSel.addEventListener('change', () => { card(); say(`Load: ${S.LOADS[loadSel.value].name}. New card.`); });
+  window.addEventListener('keydown', (e) => {
+    if (e.target && /^(SELECT|INPUT|BUTTON|A)$/.test(e.target.tagName) && e.key === ' ') return;
+    const k = e.key;
+    if (k === 'ArrowLeft') setHold(r1(st.hx - 0.1), st.hy);
+    else if (k === 'ArrowRight') setHold(r1(st.hx + 0.1), st.hy);
+    else if (k === 'ArrowUp') setHold(st.hx, r1(st.hy + 0.1));
+    else if (k === 'ArrowDown') setHold(st.hx, r1(st.hy - 0.1));
+    else if (k === 'w' || k === 'W') dial(0.1);
+    else if (k === 's' || k === 'S') dial(-0.1);
+    else if (k === ' ') send();
+    else return;
+    e.preventDefault();
+  });
+  window.addEventListener('resize', size);
+
+  // test hook: lets a headless check read the truth and compare it with what the page shows
+  window.__range = { st, windNow, angleFor };
+
+  size(); newPlate(true);
+  say('Plate is up. Range it, dial, read the wind, hold, send.');
+  requestAnimationFrame(frame);
+})();
