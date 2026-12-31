@@ -94,8 +94,7 @@ namespace
 			else if (Row.M <= 3.0) { if (D > WorstHi) { WorstHi = D; WorstHiM = Row.M; } }
 		}
 		Check(Worst < 0.0005, "Mach 0 to 2.5 (the 820 m/s load leaves at Mach 2.44): worst Cd difference %.5f at Mach %.3f (limit 0.0005)", Worst, WorstM);
-		// Above Mach 2.5 the game's table lists the reference's Cd values in order but 0.1 Mach apart where the reference has them 0.05 apart.
-		Known(WorstHi >= 0.0005, "Mach 2.5 to 3.0: worst Cd difference %.5f at Mach %.3f (limit 0.0005). Only loads faster than 840 m/s reach this.", WorstHi, WorstHiM);
+		Check(WorstHi < 0.0005, "Mach 2.5 to 3.0 (loads faster than 840 m/s): worst Cd difference %.5f at Mach %.3f (limit 0.0005)", WorstHi, WorstHiM);
 	}
 
 	void TestVacuum()

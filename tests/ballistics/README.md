@@ -44,7 +44,7 @@ A failure prints the size of the disagreement. Do not tune the solver or widen a
   and 0.2% at 1800 m.
 - Velocity is within 0.09%, time of flight within 0.07%, wind drift within 0.005 mil.
 - `site/solver.js` matches the C++ to 0.00001 mil.
-- **Known disagreement, not fixed here:** above Mach 2.5 the game's G7 table (and the JS port's) lists the reference Cd
-  values 0.1 Mach apart where the reference has them 0.05 apart, so Cd is too high there, by 0.0137 at Mach 3. The
-  820 m/s load leaves at Mach 2.44 and never reaches it. A load faster than 840 m/s does: the site's 895 m/s "Light"
-  load starts at Mach 2.66. The test prints this on every run as KNOWN DISAGREEMENT and does not fail the build for it.
+- Fixed in a follow-up commit: above Mach 2.5 the game's G7 table (and the JS port's) listed the reference Cd values
+  0.1 Mach apart where the reference has them 0.05 apart, so Cd was too high there, by 0.0137 at Mach 3. The 820 m/s
+  load leaves at Mach 2.44 and its numbers did not move. The site's 895 m/s "Light" load starts at Mach 2.66 and did.
+  The table check now fails the build on any difference up to Mach 3.
