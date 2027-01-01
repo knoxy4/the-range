@@ -153,7 +153,7 @@
   }
 
   function land(f) {
-    st.marks.push({ x: f.ix, y: f.iy, hit: f.hit });
+    st.marks.push({ x: f.ix, y: f.iy, hit: f.hit, t: performance.now() / 1000 });
     if (st.marks.length > 6) st.marks.shift();
     if (f.hit) {
       st.hits++; st.onPlate++; st.swing = 1;
@@ -235,7 +235,16 @@
     ctx.stroke(); ctx.globalAlpha = 1;
     // earlier strikes
     for (const k of st.marks) {
-      const kx = X(ox + k.x), ky = Y(oy + k.y);
+      const kx = X(ox + k.x), ky = Y(oy + k.y), age = t - k.t;
+      if (!still && age < 0.9) {
+        // the strike itself: dust kicked up and carried downwind on a miss, a flash off the steel on a hit
+        const u = age / 0.9;
+        ctx.globalAlpha = 1 - u; ctx.strokeStyle = k.hit ? INK : SOFT; ctx.lineWidth = k.hit ? 2 : 1.5;
+        ctx.beginPath();
+        if (k.hit) ctx.arc(kx, ky, 3 + u * 16, 0, 6.3);
+        else for (let j = -2; j <= 2; j++) { const a = j * 0.35 + Math.sign(w) * 0.25; ctx.moveTo(kx, ky); ctx.lineTo(kx + Math.sin(a) * (6 + 22 * u), ky - Math.cos(a) * (6 + 22 * u)); }
+        ctx.stroke(); ctx.globalAlpha = 1;
+      }
       if (k.hit) { ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(kx, ky, Math.max(1.5, 0.03 * m * ppm), 0, 6.3); ctx.fill(); }
       else { ctx.strokeStyle = RED; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(kx - 4, ky - 4); ctx.lineTo(kx + 4, ky + 4); ctx.moveTo(kx + 4, ky - 4); ctx.lineTo(kx - 4, ky + 4); ctx.stroke(); }
     }
@@ -318,7 +327,8 @@
   });
   loadSel.addEventListener('change', () => { card(); say(`Load: ${S.LOADS[loadSel.value].name}. New card.`); });
   window.addEventListener('keydown', (e) => {
-    if (e.target && /^(SELECT|INPUT|BUTTON|A)$/.test(e.target.tagName) && e.key === ' ') return;
+    if (e.target && /^(SELECT|INPUT|BUTTON|A)$/.test(e.target.tagName) && (e.key === ' ' || e.key === 'Enter' || e.target.tagName === 'SELECT')) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
     const k = e.key;
     if (k === 'ArrowLeft') setHold(r1(st.hx - 0.1), st.hy);
     else if (k === 'ArrowRight') setHold(r1(st.hx + 0.1), st.hy);
@@ -326,7 +336,8 @@
     else if (k === 'ArrowDown') setHold(st.hx, r1(st.hy - 0.1));
     else if (k === 'w' || k === 'W') dial(0.1);
     else if (k === 's' || k === 'S') dial(-0.1);
-    else if (k === ' ') send();
+    else if (k === ' ' || k === 'Enter') send();
+    else if (k === 'r' || k === 'R') laseBtn.click();
     else return;
     e.preventDefault();
   });
