@@ -253,6 +253,12 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 		else if (bCamUnscoped && !bRmb) { bCamUnscoped = false; }
 		bGlass = bRmb && !bCam && !bCamUnscoped;
 		if (bCam) { TickKillCamXray(); }
+		// The skip is the host's call: the bullet-cam slows the server's world for both seats, so a local skip would leave this
+		// machine at full speed against a host still in slow motion. Ask the server; it ends the cam everywhere.
+		if (bCam && AOverwatchBulletCam::IsRunning(GetWorld()) && (PC->WasInputKeyJustPressed(EKeys::X) || PC->WasInputKeyJustPressed(EKeys::Gamepad_Special_Right)))
+		{
+			ServerSkipCam();
+		}
 		OverwatchAnatomyTickCam(GetWorld());   // HD anatomy in the glassed body while a cam runs, hidden after
 		if (!bCam && Now >= NextRepaint) { NextRepaint = Now + 1.f; TickRepaintOpps(); }
 		// The body under the glass gets its anatomy built in the background, a few parts a frame, so a killing round's cam
@@ -261,12 +267,17 @@ void AOverwatchPawn::Tick(float DeltaSeconds)
 		{
 			NextPrewarm = Now + 0.25f;
 			const FVector Eye = Camera->GetComponentLocation(), Fwd = Camera->GetForwardVector();
-			const float Cone = FMath::Cos(FMath::DegreesToRadians(1.5f));
+			// One body only, the one nearest the crosshair: Prewarm keeps a single spare anatomy and drops the last one, so
+			// warming every body in the cone would have each of them throw out the one before it, four times a second.
+			float Best = FMath::Cos(FMath::DegreesToRadians(1.5f));
+			ARollOpp* Under = nullptr;
 			for (TActorIterator<ARollOpp> It(GetWorld()); It; ++It)
 			{
 				if (It->IsDead() || !It->GetMesh()) { continue; }
-				if (FVector::DotProduct((It->GetActorLocation() + FVector(0.f, 0.f, 120.f) - Eye).GetSafeNormal(), Fwd) > Cone) { UOverwatchAnatomyComponent::Prewarm(*It, It->GetMesh()); }
+				const float Dot = FVector::DotProduct((It->GetActorLocation() + FVector(0.f, 0.f, 120.f) - Eye).GetSafeNormal(), Fwd);
+				if (Dot > Best) { Best = Dot; Under = *It; }
 			}
+			if (Under) { UOverwatchAnatomyComponent::Prewarm(Under, Under->GetMesh()); }
 		}
 		float Lo, Hi; MagRange(Lo, Hi);
 		Mag = FMath::Clamp(Mag, Lo, Hi);   // a new optic's range applies at once (a 7-35 opened at the old 5x)
@@ -557,21 +568,23 @@ void AOverwatchSniperPawn::ApplyKit(const OverwatchLoadout::FStats& In)
 	ZeroMils = OverwatchBallistics::ZeroAngle(Kit.Cartridge, CvZero.GetValueOnGameThread()) * 1000.f;
 	UE_LOG(LogTheRange, Display, TEXT("OW rifle: %s at %.0f m/s, %.0f m zero = %.2f mil above the bore, %.0f-%.0fx, %d rd."), Kit.Cartridge.Name, Kit.Cartridge.MuzzleVelocity, CvZero.GetValueOnGameThread(), ZeroMils, Kit.ScopeLo, Kit.ScopeHi, Kit.Rounds);
 	// The dope card taped to the stock: elevation for this hide's angles, no wind. A blank book carries none.
-	DopeCard.Reset();
+	Dope.Reset();
 	if (Kit.DopeLevel < 2) { return; }
 	const float HideM = GetActorLocation().Z * 0.01f;
 	// Rows are LINE-OF-SIGHT range (what the rangefinders read), to a mark on the valley floor; the plates are named by their
 	// horizontal range, so the 1000 m plate is about 1020 m on this card (audit DV-1: reading its row by name dialled 0.26 mil low).
 	const int32 Ranges[] = { 300, 400, 500, 600, 800, 1000, 1200, 1500, 1800 };
-	DopeCard = TEXT("DOPE (LOS m:mil) ");
 	for (int32 R : Ranges)
 	{
 		const float Angle = -FMath::RadiansToDegrees(FMath::Asin(FMath::Clamp(HideM / float(R), -1.f, 1.f)));
 		float E = 0.f, T = 0.f, D = 0.f;
 		OverwatchBallistics::Solve(Kit.Cartridge, CvZero.GetValueOnGameThread(), float(R), Angle, E, T, D);
-		DopeCard += FString::Printf(TEXT(" %d:%.1f"), R, E);
+		FDopeRow Row; Row.RangeM = R; Row.Mils = E; Row.TofS = T;
+		Dope.Add(Row);
 	}
 }
+
+float AOverwatchSniperPawn::ZeroRangeM() const { return CvZero.GetValueOnGameThread(); }
 
 void AOverwatchSniperPawn::ServerLoadout_Implementation(const FString& Record)
 {
@@ -629,7 +642,8 @@ FString AOverwatchSniperPawn::DeviceText() const
 	const float Now = GetWorld()->GetTimeSeconds();
 	const TCHAR* Bolt = Now < BoltBusyUntil ? TEXT("cycling") : (bChambered ? TEXT("ready") : (RoundsInMag > 0 ? TEXT("R: bolt") : TEXT("R: reload")));
 	FString Lrf = Now < LaseShownUntil ? FString::Printf(TEXT("LRF %.0f m  %+.1f deg"), LasedM, LasedAngle) : FString(TEXT("MMB: range"));
-	return FString::Printf(TEXT("E %+.1f   W %+.1f   %4.1fx   %d rd   %s   |   %s\n%s"), ElevMils, WindMils, Mag, RoundsInMag, Bolt, *Lrf, *DopeCard);
+	// one line; the dope card is its own panel now (AOverwatchHUD::DrawDopeCard), not a string under the dials
+	return FString::Printf(TEXT("%4.1fx   %d rd   %s   |   %s"), Mag, RoundsInMag, Bolt, *Lrf);
 }
 
 FVector AOverwatchSniperPawn::BoreDirection() const
@@ -969,7 +983,21 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 			FHitResult CamHit = R.Hit;
 			CamHit.Distance = FVector::Dist(FVector(Origin), R.ImpactCm);
 			CamHit.TraceStart = Origin;
-			if (AOverwatchBulletCam::Enabled() && !Opp->IsDead() && Opp->GetHealth() <= Wound.Damage)
+			// Is it worth the full cam (AOverwatchBulletCam::Gate)? A vital or immediate kill, a long one, or the last body up.
+			bool bLastStanding = true;
+			for (TActorIterator<ARollOpp> It(GetWorld()); It; ++It) { if (*It != Opp && !It->IsDead()) { bLastStanding = false; break; } }
+			const bool bVitalKill = Wound.bVital || (bWp && Wp.bImmediate);
+			const bool bKilling = !Opp->IsDead() && Opp->GetHealth() <= Wound.Damage;
+			const bool bOwCam = AOverwatchBulletCam::Enabled() && bKilling;
+			bool bGatedKill = false;
+			if (bOwCam && !AOverwatchBulletCam::Gate(GetWorld(), bVitalKill, R.RangeM, bLastStanding))
+			{
+				// a routine kill: applied now, no cam (not ROLL's either), the game keeps moving. It was judged a kill on ROLL's
+				// wound damage, so that is the damage it applies, here and on the client's copy (Rep.OppDamage).
+				Opp->TakeHit(R.Hit, R.ImpactDir, Caliber, Wound.Damage);
+				bGatedKill = true;
+			}
+			else if (bOwCam)
 			{
 				// a killing round: OVERWATCH's bullet-cam plays it on every machine and this server applies the hit at the impact beat
 				AOverwatchBulletCam::QueueHit(Opp, R.Hit, R.ImpactDir, Caliber, Wound.Damage);
@@ -990,7 +1018,7 @@ void AOverwatchSniperPawn::ServerFire_Implementation(FVector_NetQuantize100 Orig
 			Rep.OppId = Opp->RangeId;
 			Rep.OppBone = R.Hit.BoneName;
 			Rep.OppCaliber = Caliber;
-			Rep.OppDamage = Rep.bCam ? Wound.Damage : -1.f;   // the cam's kill applies ROLL's wound damage; otherwise the region's
+			Rep.OppDamage = (Rep.bCam || bGatedKill) ? Wound.Damage : -1.f;   // the cam's kill applies ROLL's wound damage; otherwise the region's
 			Rep.Dir = R.ImpactDir;
 			const FString Bone = R.Hit.BoneName.ToString().ToLower();
 			const bool bHead = Bone.Contains(TEXT("head")) || Bone.Contains(TEXT("neck"));
@@ -1152,6 +1180,18 @@ void AOverwatchSniperPawn::ServerDope_Implementation(float Elev, float Wind, flo
 	ElevMils = FMath::Clamp(Elev, -5.f, 30.f); WindMils = FMath::Clamp(Wind, -10.f, 10.f); LasedM = FMath::Clamp(Lased, 0.f, 10000.f);
 }
 
+void AOverwatchPawn::ServerSkipCam_Implementation()
+{
+	// Every machine runs its own cam on its own copy of the body, and the host may have none (loadout open, body gone) while
+	// a client still does: send the skip regardless, it does nothing where no cam is running.
+	MulticastSkipCam();
+}
+
+void AOverwatchPawn::MulticastSkipCam_Implementation()
+{
+	AOverwatchBulletCam::Skip(GetWorld());
+}
+
 void AOverwatchSniperPawn::MulticastShot_Implementation(const FOverwatchShotReport& Report)
 {
 	OverwatchShotLog::ClientPage(GetWorld(), Report.LogPage);
@@ -1248,6 +1288,14 @@ void AOverwatchSniperPawn::OnRoundLanded(FOverwatchShotReport Report)
 
 	const EOverwatchHitKind K = EOverwatchHitKind(Report.HitKind);
 	const float Now = World->GetTimeSeconds();
+	// the post-shot card: what the round did, where the score lives now that it is off the glass
+	LastCard.LandedAt = Now;
+	LastCard.RangeM = FVector::Dist(FVector(Report.Origin), FVector(Report.Impact)) * 0.01f;   // line of sight, the range the dope card's rows and the rangefinders use (DV-1)
+	LastCard.TofS = Report.TimeOfFlight;
+	LastCard.ImpactMs = Report.ImpactSpeed;
+	LastCard.Label = Report.Label;
+	LastCard.Score = (K == EOverwatchHitKind::None || K == EOverwatchHitKind::Dirt) ? 0 : Report.Score;
+	LastCard.Kind = Report.HitKind;
 	// what happened out there reaches the hide at the speed of sound, along the slant from the impact to the hide (CLK-2)
 	const float SoundDelay = FVector::Dist(FVector(Report.Origin), FVector(Report.Impact)) * 0.01f / OverwatchBallistics::SpeedOfSound();
 

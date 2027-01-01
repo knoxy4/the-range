@@ -49,10 +49,12 @@ namespace
 	TAutoConsoleVariable<float> CvSunPitch(TEXT("ow.SunPitch"), -24.f, TEXT("Sun elevation, degrees (negative = above the horizon, UE light pitch). -24 is mid-morning."));
 	TAutoConsoleVariable<float> CvSunYaw(TEXT("ow.SunYaw"), 35.f, TEXT("Sun azimuth, degrees: 0 = behind the hide lighting the targets' faces, 90 = from the right."));
 	TAutoConsoleVariable<float> CvHaze(TEXT("ow.Haze"), 1.f, TEXT("Aerial perspective scale: fog density at 1 = clear high desert; 2 = dusty afternoon."));
-	TAutoConsoleVariable<float> CvHour(TEXT("ow.Hour"), 14.f, TEXT("Local solar time 5-19; drives sun height, bearing, colour and strength, and the mirage's heat. -1 = use ow.SunPitch / ow.SunYaw as set."));
+	TAutoConsoleVariable<float> CvHour(TEXT("ow.Hour"), 16.5f, TEXT("Local solar time 5-19; drives sun height, bearing, colour and strength, and the mirage's heat. 16.5 = the hero hour: sun ~21 deg up from the right rear, long relief shadows, the ground still hot. -1 = use ow.SunPitch / ow.SunYaw as set."));
 	TAutoConsoleVariable<float> CvAerial(TEXT("ow.Aerial"), 1.5f, TEXT("Sky-atmosphere aerial perspective distance scale (1 = physical; higher = the blue veil of a dusty valley comes in sooner)."));
 	TAutoConsoleVariable<float> CvAerialDesat(TEXT("ow.AerialDesat"), 0.35f, TEXT("Colour lost to the air at 2 km (0..1): far ground goes grey-blue, the near bay keeps its colour."));
-	TAutoConsoleVariable<float> CvMirageHeat(TEXT("ow.MirageHeat"), -1.f, TEXT("Ground heat 0..1 for the mirage; -1 = from the sun (ow.Hour). Calm noon boils, dawn is crisp, a strong wind mixes it out."));
+	TAutoConsoleVariable<float> CvMirageHeat(TEXT("ow.MirageHeat"), -1.f, TEXT("Ground heat 0..1 for the mirage; -1 = from the clock (ow.Hour): the ground lags the sun, peaking ~13:30 and still hot at 16:30, so a low raking sun keeps a working boil. Dawn is crisp, a strong wind mixes it out."));
+	TAutoConsoleVariable<int32> CvExposureLock(TEXT("ow.ExposureLock"), 1, TEXT("1 = the valley's exposure is fixed at ow.ExposureLevel (the sand never pumps as the view crosses sky and shadow; the bullet-cam grades from a known base); 0 = histogram auto-exposure 0.6-3.0."));
+	TAutoConsoleVariable<float> CvExposureLevel(TEXT("ow.ExposureLevel"), 1.2f, TEXT("With ow.ExposureLock 1: the scene luminance mapped to mid-grey (auto-exposure min = max). Lower = brighter frame. [UNTESTED: tune on the hero frames]"));
 	TAutoConsoleVariable<float> CvContact(TEXT("ow.ContactShadow"), 0.04f, TEXT("Sun contact-shadow length, fraction of the screen (0 = off): rocks and bodies sit on the ground instead of floating."));
 	TAutoConsoleVariable<int32> CvFab(TEXT("ow.Fab"), 1, TEXT("1 = dress the valley with the scanned Fab/Megascans meshes and ground when they are in the project; 0 = StarterContent and block textures only."));
 	TAutoConsoleVariable<int32> CvFabMaxTex(TEXT("ow.FabMaxTex"), 2048, TEXT("Largest mip the scanned Fab textures may stream (8K scans: 8192). 2048 = a 6.5 m ground tile at ~315 px/m, a cliff at 2K; 0 = no cap. Their 8K mips were most of the VRAM overrun."));
@@ -60,7 +62,7 @@ namespace
 	TAutoConsoleVariable<float> CvMemReport(TEXT("ow.MemReportAt"), 0.f, TEXT("Seconds into the run to write a memreport -full (Saved/Profiling/MemReports); 0 = never."));
 	TAutoConsoleVariable<float> CvWallYaw(TEXT("ow.WallYaw"), 0.f, TEXT("Extra yaw on every wall piece, degrees (180 if the faces come in turned into the hill)."));
 	TAutoConsoleVariable<int32> CvFabWalls(TEXT("ow.FabWalls"), 0, TEXT("1 = scanned Fab cliffs, ledges and toe rocks set into the walls when they are in the project; 0 = none (ow.Walls keeps the built faces)."));
-	TAutoConsoleVariable<int32> CvWalls(TEXT("ow.Walls"), 0, TEXT("1 = set the sculpted rock-face meshes (Content/Overwatch/Walls) into the side and far walls; 0 = bare heightfield walls."));
+	TAutoConsoleVariable<int32> CvWalls(TEXT("ow.Walls"), 0, TEXT("1 = set the sculpted rock-face meshes (Content/Overwatch/Walls) into the side and far walls; 0 = bare heightfield walls. Off: on 2026-12-17 the 304 pieces drew as flat untextured slabs standing out of the cliffs; the eroded heightfield is the wall until they get their paint."));
 	TAutoConsoleVariable<FString> CvLookCam(TEXT("ow.LookCam"), TEXT(""), TEXT("Look-dev camera: 'x:y:z:pitch:yaw:fov' (metres, degrees) takes the local view from the seat; empty = the seat. For frames of places the rifle never faces."));
 	TAutoConsoleVariable<float> CvLookCamHold(TEXT("ow.LookCamHold"), 8.f, TEXT("Seconds each ow.LookCam shot is held when several are given ('|'-separated)."));
 	TAutoConsoleVariable<float> CvLookCamStart(TEXT("ow.LookCamStart"), 0.f, TEXT("Seconds after the valley is dressed before the first ow.LookCam shot of a sequence."));
@@ -87,6 +89,17 @@ namespace
 namespace OverwatchScenery
 {
 	float SunElevation() { float P, Y, E; SunFromHour(P, Y, E); return E; }
+
+	float GroundHeat()
+	{
+		// The mirage is the ground heating the air above it, and the ground lags the sun by a couple of hours: it peaks after
+		// midday and is still cooking in the late afternoon while the light is already low and raking. On the clock, a bump
+		// over 07:00-20:00 peaking ~13:30; with the sun set by hand (ow.Hour -1), the old reading off the sun's height.
+		const float H = CvHour.GetValueOnGameThread();
+		if (H < 0.f) { return FMath::Lerp(0.15f, 1.f, FMath::Clamp(SunElevation() / 45.f, 0.f, 1.f)); }
+		const float Bump = FMath::Max(FMath::Sin((H - 7.f) / 13.f * PI), 0.f);
+		return 0.15f + 0.85f * FMath::Pow(Bump, 0.7f);
+	}
 }
 
 namespace
@@ -319,8 +332,12 @@ void AOverwatchRange::Dress()
 			P.bOverride_BloomIntensity = true; P.BloomIntensity = 0.45f;
 			P.bOverride_BloomThreshold = true; P.BloomThreshold = 1.2f;
 			P.bOverride_AutoExposureMethod = true; P.AutoExposureMethod = AEM_Histogram;
-			P.bOverride_AutoExposureMinBrightness = true; P.AutoExposureMinBrightness = 0.6f;
-			P.bOverride_AutoExposureMaxBrightness = true; P.AutoExposureMaxBrightness = 3.0f;
+			// Exposure locked by default (ow.ExposureLock): min = max pins the histogram's target, so the frame never pumps and
+			// the sand holds one value from the hide to the glass; the bullet-cam's grade then starts from a known base.
+			const bool bLock = CvExposureLock.GetValueOnGameThread() != 0;
+			const float Level = FMath::Clamp(CvExposureLevel.GetValueOnGameThread(), 0.05f, 20.f);
+			P.bOverride_AutoExposureMinBrightness = true; P.AutoExposureMinBrightness = bLock ? Level : 0.6f;
+			P.bOverride_AutoExposureMaxBrightness = true; P.AutoExposureMaxBrightness = bLock ? Level : 3.0f;
 			P.bOverride_AutoExposureSpeedUp = true; P.AutoExposureSpeedUp = 4.f;
 			P.bOverride_AutoExposureSpeedDown = true; P.AutoExposureSpeedDown = 1.2f;
 			P.bOverride_AutoExposureBias = true; P.AutoExposureBias = 0.3f;
@@ -940,7 +957,7 @@ void AOverwatchRange::TickScenery(float DeltaSeconds)
 		// Heat: the ground cooks with the sun's height (noon ~1, dawn/dusk ~0.15). Wind: a light breeze carries the boil, a
 		// strong one mixes the layer out - flat below 3 m/s, down to 0.35 by 8 m/s.
 		float Heat = CvMirageHeat.GetValueOnGameThread();
-		if (Heat < 0.f) { Heat = FMath::Lerp(0.15f, 1.f, FMath::Clamp(OverwatchScenery::SunElevation() / 45.f, 0.f, 1.f)); }
+		if (Heat < 0.f) { Heat = OverwatchScenery::GroundHeat(); }
 		const float Mix = FMath::Lerp(1.f, 0.35f, FMath::Clamp((S - 3.f) / 5.f, 0.f, 1.f));
 		const float Strength = FMath::Max(CvMirage.GetValueOnGameThread(), 0.f) * FMath::Clamp(Heat, 0.f, 2.f) * Mix * 1.4f;
 		MiragePaint->SetScalarParameterValue(TEXT("Amp"), 0.012f / Fov * Strength);
