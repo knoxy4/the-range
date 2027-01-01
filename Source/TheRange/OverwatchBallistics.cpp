@@ -11,9 +11,10 @@ namespace
 	TAutoConsoleVariable<float> CvWind(TEXT("ow.Wind"), -1.f, TEXT("Wind speed m/s override (4.5 = 10 mph); -1 = the session wind the game state rolls and gusts."));
 	TAutoConsoleVariable<float> CvWindDir(TEXT("ow.WindDir"), 90.f, TEXT("With ow.Wind >= 0: direction the air moves, world yaw degrees (90 = toward +Y: full value left-to-right for a shot along +X)."));
 	float GWindSpeed = 0.f, GWindDir = 90.f, GWindGust = 1.f;
-	TAutoConsoleVariable<float> CvWindNear(TEXT("ow.WindNear"), 1.f, TEXT("M1 wind multiplier, first third of the range."));
-	TAutoConsoleVariable<float> CvWindMid(TEXT("ow.WindMid"), 1.f, TEXT("M1 wind multiplier, middle third."));
-	TAutoConsoleVariable<float> CvWindFar(TEXT("ow.WindFar"), 1.f, TEXT("M1 wind multiplier, last third."));
+	float GZoneMul[3] = { 1.f, 1.f, 1.f }, GZoneDir[3] = { 0.f, 0.f, 0.f };   // the session's per-zone roll (game state)
+	TAutoConsoleVariable<float> CvWindNear(TEXT("ow.WindNear"), 1.f, TEXT("Wind multiplier on top of the session's roll, 0-600 m along the shot."));
+	TAutoConsoleVariable<float> CvWindMid(TEXT("ow.WindMid"), 1.f, TEXT("Wind multiplier on top of the session's roll, 600-1200 m along the shot."));
+	TAutoConsoleVariable<float> CvWindFar(TEXT("ow.WindFar"), 1.f, TEXT("Wind multiplier on top of the session's roll, beyond 1200 m along the shot."));
 	TAutoConsoleVariable<float> CvMv(TEXT("ow.MV"), 0.f, TEXT("Override muzzle velocity m/s (0 = the cartridge's)."));
 	TAutoConsoleVariable<float> CvBc(TEXT("ow.BC"), 0.f, TEXT("Override G7 BC (0 = the cartridge's)."));
 	TAutoConsoleVariable<float> CvStep(TEXT("ow.Step"), 0.002f, TEXT("Integrator step, seconds."));
@@ -28,7 +29,8 @@ namespace
 		{1.15f, 0.3955f}, {1.20f, 0.3884f}, {1.25f, 0.3810f}, {1.30f, 0.3732f}, {1.35f, 0.3657f}, {1.40f, 0.3580f}, {1.50f, 0.3440f}, {1.55f, 0.3376f},
 		{1.60f, 0.3315f}, {1.65f, 0.3260f}, {1.70f, 0.3209f}, {1.75f, 0.3160f}, {1.80f, 0.3117f}, {1.85f, 0.3078f}, {1.90f, 0.3042f}, {1.95f, 0.3010f},
 		{2.00f, 0.2980f}, {2.05f, 0.2951f}, {2.10f, 0.2922f}, {2.15f, 0.2892f}, {2.20f, 0.2864f}, {2.25f, 0.2835f}, {2.30f, 0.2807f}, {2.35f, 0.2779f},
-		{2.40f, 0.2752f}, {2.45f, 0.2725f}, {2.50f, 0.2697f}, {2.60f, 0.2670f}, {2.70f, 0.2643f}, {2.80f, 0.2615f}, {2.90f, 0.2588f}, {3.00f, 0.2561f},
+		{2.40f, 0.2752f}, {2.45f, 0.2725f}, {2.50f, 0.2697f}, {2.55f, 0.2670f}, {2.60f, 0.2643f}, {2.65f, 0.2615f},
+		{2.70f, 0.2588f}, {2.75f, 0.2561f}, {2.80f, 0.2533f}, {2.85f, 0.2506f}, {2.90f, 0.2479f}, {2.95f, 0.2451f}, {3.00f, 0.2424f},
 	};
 
 	float CdG7(float Mach)
@@ -144,20 +146,39 @@ namespace OverwatchBallistics
 		return C;
 	}
 
+	float SpeedOfSound() { return FMath::Max(CvMach.GetValueOnAnyThread(), 1.f); }
+
 	void SetWind(float SpeedMs, float DirDeg, float Gust) { GWindSpeed = SpeedMs; GWindDir = DirDeg; GWindGust = Gust; }
 	void GetWind(float& OutSpeedMs, float& OutDirDeg, float& OutGust) { OutSpeedMs = GWindSpeed; OutDirDeg = GWindDir; OutGust = GWindGust; }
 
-	FVector WindAt(const FVector& WorldCm, const FVector& OriginCm, const FVector& TargetDirXY)
+	void SetZones(const FVector& Mul, const FVector& DirOffsetDeg)
+	{
+		for (int32 I = 0; I < 3; ++I) { GZoneMul[I] = Mul[I]; GZoneDir[I] = DirOffsetDeg[I]; }
+	}
+
+	int32 ZoneOf(float AlongM) { return AlongM < 600.f ? 0 : (AlongM < 1200.f ? 1 : 2); }
+
+	void ZoneWind(float AlongM, float& OutSpeedMs, float& OutDirDeg)
 	{
 		const float Override = CvWind.GetValueOnAnyThread();
-		const float Speed = Override >= 0.f ? Override : GWindSpeed * GWindGust;
-		if (FMath::IsNearlyZero(Speed)) { return FVector::ZeroVector; }
-		const float Yaw = FMath::DegreesToRadians(Override >= 0.f ? CvWindDir.GetValueOnAnyThread() : GWindDir);
-		const FVector Air(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f);
-		// Three zones by how far along the shot the round is: 0-600 m near, 600-1200 mid, beyond far. M2 swaps this for the field.
+		const int32 Z = ZoneOf(AlongM);
+		const float Cv = Z == 0 ? CvWindNear.GetValueOnAnyThread() : (Z == 1 ? CvWindMid.GetValueOnAnyThread() : CvWindFar.GetValueOnAnyThread());
+		// ow.Wind >= 0 is a fixed test wind: one speed and direction everywhere, the session's zones ignored (AutoTest uses 0).
+		if (Override >= 0.f) { OutSpeedMs = Override * Cv; OutDirDeg = CvWindDir.GetValueOnAnyThread(); return; }
+		OutSpeedMs = GWindSpeed * GWindGust * GZoneMul[Z] * Cv;
+		OutDirDeg = GWindDir + GZoneDir[Z];
+	}
+
+	FVector WindAt(const FVector& WorldCm, const FVector& OriginCm, const FVector& TargetDirXY)
+	{
+		// Three zones by how far along the shot the round is: 0-600 m near, 600-1200 mid, beyond far. Each has its own
+		// strength and a few degrees of its own direction, rolled per session, so the hide's wind is not the target's.
 		const float AlongM = FVector::DotProduct(WorldCm - OriginCm, TargetDirXY) * 0.01f;
-		const float Mul = AlongM < 600.f ? CvWindNear.GetValueOnAnyThread() : (AlongM < 1200.f ? CvWindMid.GetValueOnAnyThread() : CvWindFar.GetValueOnAnyThread());
-		return Air * (Speed * Mul);
+		float Speed = 0.f, DirDeg = 0.f;
+		ZoneWind(AlongM, Speed, DirDeg);
+		if (FMath::IsNearlyZero(Speed)) { return FVector::ZeroVector; }
+		const float Yaw = FMath::DegreesToRadians(DirDeg);
+		return FVector(FMath::Cos(Yaw), FMath::Sin(Yaw), 0.f) * Speed;
 	}
 
 	void Fly(UWorld* World, const FCartridge& C, const FVector& OriginCm, const FVector& Dir, const TArray<AActor*>& Ignore, float MaxTime, float FloorZcm, int32 PathEvery, FResult& Out)

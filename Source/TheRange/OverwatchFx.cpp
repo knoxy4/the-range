@@ -320,7 +320,7 @@ void AOverwatchFx::MuzzleBlast(const FVector& Muzzle, const FVector& Dir, const 
 	}
 }
 
-void AOverwatchFx::Impact(const FVector& At, const FVector& Normal, const FVector& RoundDir, bool bSteel)
+void AOverwatchFx::Impact(const FVector& At, const FVector& Normal, const FVector& RoundDir, bool bSteel, bool bIncendiary)
 {
 	Build();
 	const float K = CvFx.GetValueOnGameThread();
@@ -328,6 +328,25 @@ void AOverwatchFx::Impact(const FVector& At, const FVector& Normal, const FVecto
 	const float X = FMath::Max(CvFxScale.GetValueOnGameThread(), 0.2f);
 	const FVector N = Normal.GetSafeNormal();
 	const FVector Reflect = (RoundDir - 2.f * FVector::DotProduct(RoundDir, N) * N).GetSafeNormal();
+
+	// An incendiary round on something hard: a white-hot flash at the face and a short orange bloom, the tell a spotter reads
+	// at 1500 m (controls audit CTL-3: it splashed like ball). Dirt takes it with a smaller flash.
+	if (bIncendiary)
+	{
+		const float Hard = bSteel ? 1.f : 0.5f;
+		FCard F; F.Life = 0.12f; F.Attack = 0.05f; F.Peak = 1.f; F.Drag = 0.f; F.bWind = false; F.Roll = 0.f;
+		F.Color = FLinearColor(1.f, 0.95f, 0.8f); F.Pos = At + N * 5.f; F.Size0 = 60.f * X * Hard; F.Size1 = 140.f * X * Hard;
+		Spawn(F);
+		const int32 Blooms = FMath::RoundToInt(4.f * K * Hard);
+		for (int32 I = 0; I < Blooms; ++I)
+		{
+			FCard B; B.Life = Rand.FRandRange(0.3f, 0.6f); B.Attack = 0.05f; B.Peak = 0.9f; B.Drag = 2.f; B.Rise = 60.f; B.bWind = true;
+			B.Color = FLinearColor(1.f, 0.45f, 0.08f); B.Pos = At + N * 8.f + FVector(Rand.FRandRange(-10.f, 10.f), Rand.FRandRange(-10.f, 10.f), Rand.FRandRange(0.f, 10.f)) * X;
+			B.Vel = (N + FVector(Rand.FRandRange(-0.4f, 0.4f), Rand.FRandRange(-0.4f, 0.4f), 0.3f)) * Rand.FRandRange(80.f, 200.f) * X;
+			B.Size0 = 25.f * X; B.Size1 = 70.f * X;
+			Spawn(B);
+		}
+	}
 
 	if (bSteel)
 	{

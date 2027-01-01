@@ -97,7 +97,7 @@ namespace OverwatchMaterials
 			UMaterialExpression* Tex(const TCHAR* Name, UMaterialExpression* UV, bool bNormal, const TCHAR* Dir = TEXT("/Game/Roll/Block/Tex"))
 			{
 				UTexture* T = LoadObject<UTexture>(nullptr, *FString::Printf(TEXT("%s/%s.%s"), Dir, Name, Name));
-				if (!T) { UE_LOG(LogTheRange, Warning, TEXT("OW materials: texture %s/%s missing."), Dir, Name); return bNormal ? Const3(0.f, 0.f, 1.f) : Const3(0.5f, 0.5f, 0.5f); }
+				if (!T) { TheRangeMissingOnce(FString::Printf(TEXT("texture %s/%s"), Dir, Name), TEXT("a flat colour")); return bNormal ? Const3(0.f, 0.f, 1.f) : Const3(0.5f, 0.5f, 0.5f); }
 				return TexAsset(T, UV, bNormal);
 			}
 			UMaterialExpression* TexAsset(UTexture* T, UMaterialExpression* UV, bool bNormal)
@@ -511,9 +511,10 @@ namespace OverwatchMaterials
 		return M;
 	}
 #else
+	// A game build: the assets -run=OverwatchBakeMaterials saved. Sway is per Fab texture pair (optional content): none baked.
 	UMaterialInterface* Sway(UTexture*, UTexture*, bool) { return nullptr; }
-	UMaterialInterface* Terrain() { return nullptr; }
-	UMaterialInterface* Mirage() { return nullptr; }
-	UMaterialInterface* Aerial() { return nullptr; }
+	UMaterialInterface* Terrain() { return TheRangeBakedMaterial(TEXT("OwTerrain")); }
+	UMaterialInterface* Mirage() { return TheRangeBakedMaterial(TEXT("OwMirage")); }
+	UMaterialInterface* Aerial() { return TheRangeBakedMaterial(TEXT("OwAerial")); }
 #endif
 }

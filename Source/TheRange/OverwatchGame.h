@@ -5,6 +5,8 @@
 #include "GameFramework/GameModeBase.h"
 #include "GameFramework/GameStateBase.h"
 #include "GameFramework/HUD.h"
+#include "OverwatchCourse.h"
+#include "OverwatchHudState.h"
 #include "OverwatchGame.generated.h"
 
 class UMaterialInstanceDynamic;
@@ -114,6 +116,12 @@ private:
 	UPROPERTY() TObjectPtr<class ACameraActor> LookCam;
 	TArray<FPlate> PlateList;
 	float HideTopZ = 0.f;
+	/** Erosion of the walls (OverwatchErosion.h), as a height offset on a coarse grid over the valley mesh, walls only. */
+	void BuildErosion();
+	double ErosionAt(double X, double Y) const;
+	TArray<float> ErodeDelta;
+	int32 ErodeNx = 0, ErodeNy = 0;
+	bool bErodeBuilding = false;
 	int32 Seed = 1337;
 };
 
@@ -151,6 +159,9 @@ public:
 	/** The session wind, rolled by the server: mean m/s and the direction the air moves (world yaw). Gusts are computed from time on every machine. */
 	UPROPERTY(Replicated) float WindSpeed = 0.f;
 	UPROPERTY(Replicated) float WindDir = 90.f;
+	/** Per-zone roll, near / mid / far: speed multipliers and direction offsets in degrees. */
+	UPROPERTY(Replicated) FVector WindZoneMul = FVector(1.f, 1.f, 1.f);
+	UPROPERTY(Replicated) FVector WindZoneDir = FVector::ZeroVector;
 	float Gust() const;
 	/** The spotter's last call, for the sniper's glass. */
 	UPROPERTY(Replicated) FString SpotterCall;
@@ -162,6 +173,25 @@ public:
 	UPROPERTY(Replicated) float LastRangeM = 0.f;
 	UPROPERTY(Replicated) int32 Score = 0;
 	UPROPERTY(Replicated) FString LastCall;   // ow.Debug only: where the last round went, in the spotter's words
+
+	// Course of fire (OverwatchCourse.h, OverwatchCourseGlue.cpp): the server runs Course; these mirror it to both seats.
+	UPROPERTY(Replicated) uint8 CoursePhase = 0;
+	UPROPERTY(Replicated) int32 CourseStage = 0;
+	UPROPERTY(Replicated) int32 CourseRoundsLeft = 0;
+	UPROPERTY(Replicated) int32 CourseHits = 0;
+	UPROPERTY(Replicated) int32 CourseScore = 0;
+	UPROPERTY(Replicated) int32 CourseTotalHits = 0;
+	UPROPERTY(Replicated) float CourseEndsAt = 0.f;        // server world seconds: the brief's end, then par
+	UPROPERTY(Replicated) TArray<int32> CourseStages;      // per stage, OverwatchCourse::Pack(points, hits)
+	/** Server: start from free fire, abort a running course, clear a finished card. */
+	void CourseToggle();
+	/** Server: a round resolved. Kind is OverwatchCourse::EShot. */
+	void CourseShot(uint8 Kind, int32 PlateRangeM);
+	void CourseTick();
+
+private:
+	void CourseSync();
+	OverwatchCourse::FCourse Course;
 };
 
 /**
@@ -192,6 +222,9 @@ private:
 	TMap<TWeakObjectPtr<AController>, EOverwatchRole> Seats;
 };
 
+/** The course of fire's stage card and result card (OverwatchCourseGlue.cpp). */
+void OverwatchCourseDraw(AHUD& Hud, const AOverwatchGameState& GS, float W, float H, bool bGlassed);
+
 /** The glass: scope tube, mil reticle, the sniper's dials, the spotter's rangefinder readout. Each player sees only their own. */
 UCLASS()
 class THERANGE_API AOverwatchHUD : public AHUD
@@ -204,8 +237,14 @@ public:
 private:
 	void DrawReticle(float CenterX, float CenterY, float PixelsPerMil, float Radius, int32 Every, const FLinearColor& Color);
 	void DrawTube(float CenterX, float CenterY, float Radius);
-	/** The hit marker at the reticle, the score pops at the targets, the feed in the corner. */
-	void DrawFeedback(float CenterX, float CenterY);
+	/** The hit marker at the reticle, the pops at the targets, the feed and score in the corner - each only where Show allows. */
+	void DrawFeedback(float CenterX, float CenterY, const OverwatchHud::FShow& Show);
+	/** The dope card taped to the stock: a worn laminated card, range / mils / time of flight. */
+	void DrawDopeCard(float W, float H);
+	/** After the round lands: range, time of flight, impact speed, what it did, the points. Fades in and out (OverwatchHudState.h). */
+	void DrawShotCard(float W, float H, float Alpha);
+	/** While a cam runs: the one thing on screen. */
+	void DrawSkipHint(float W, float H);
 	/** The elevation and windage turret caps, read from above, scrolling past an index as they click. */
 	void DrawTurrets(float W, float H);
 };

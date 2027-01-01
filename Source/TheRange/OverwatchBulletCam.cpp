@@ -46,6 +46,12 @@ namespace
 
 	TWeakObjectPtr<AOverwatchBulletCam> GActive;
 
+	TAutoConsoleVariable<int32> CvBulletCamGate(TEXT("ow.BulletCamGate"), 1, TEXT("Bullet-cam: 1 = only kills worth watching (vital or immediate, past ow.BulletCamMinRange, or the last body standing) and not twice inside ow.BulletCamCool; 0 = every killing body shot."));
+	TAutoConsoleVariable<float> CvBulletCamMinRange(TEXT("ow.BulletCamMinRange"), 1000.f, TEXT("Bullet-cam gate: any kill at or past this horizontal range (m) earns the cam."));
+	TAutoConsoleVariable<float> CvBulletCamCool(TEXT("ow.BulletCamCool"), 20.f, TEXT("Bullet-cam gate: seconds of game time after a cam before another (the last body standing ignores it)."));
+	TAutoConsoleVariable<float> CvBulletCamReturn(TEXT("ow.BulletCamReturn"), 0.4f, TEXT("Bullet-cam: seconds the view blends back to the seat at the end (and on a skip), so the graded dark cam does not snap to the sunlit valley."));
+	TMap<TWeakObjectPtr<UWorld>, double> GLastCamAt;
+
 	struct FQueued { TWeakObjectPtr<ARollOpp> Opp; FHitResult Hit; FVector Dir; int32 Caliber = 3; float Damage = -1.f; };
 	TArray<FQueued> GQueued;
 
@@ -78,7 +84,7 @@ namespace
 		Cached.Reset(M);
 		return M;
 #else
-		return nullptr;
+		return TheRangeBakedMaterial(TEXT("OwBulletCamGlass"));   // a game build: the asset -run=OverwatchBakeMaterials saved
 #endif
 	}
 
@@ -87,12 +93,40 @@ namespace
 
 UMaterialInterface* OverwatchXrayGlass() { return Glass(); }
 
+// Time dilation lives on the replicated world settings: only the server sets it, so a client's own cam can't fight the
+// host's (two-seat run, 2026-12-18: the client's cam started 0.19 s late and stepped on the host's dilation).
+static void OwDilate(const UObject* Ctx, float D)
+{
+	UWorld* W = Ctx ? Ctx->GetWorld() : nullptr;
+	if (W && W->GetNetMode() != NM_Client) { UGameplayStatics::SetGlobalTimeDilation(W, D); }
+}
+
 bool AOverwatchBulletCam::IsRunning(UWorld* World)
 {
 	return GActive.IsValid() && GActive->GetWorld() == World;
 }
 
 bool AOverwatchBulletCam::Enabled() { return CvBulletCam.GetValueOnGameThread() != 0; }
+
+bool AOverwatchBulletCam::Gate(UWorld* World, bool bVital, float RangeM, bool bLastStanding)
+{
+	if (!World) { return false; }
+	const double Now = World->GetTimeSeconds();
+	if (CvBulletCamGate.GetValueOnGameThread() != 0)
+	{
+		const bool bWorth = bVital || bLastStanding || RangeM >= CvBulletCamMinRange.GetValueOnGameThread();
+		if (!bWorth) { return false; }
+		const double* Last = GLastCamAt.Find(World);
+		if (!bLastStanding && Last && Now - *Last < CvBulletCamCool.GetValueOnGameThread()) { return false; }
+	}
+	GLastCamAt.Add(World, Now);
+	return true;
+}
+
+void AOverwatchBulletCam::Skip(UWorld* World)
+{
+	if (IsRunning(World)) { GActive->Finish(); }
+}
 
 void AOverwatchBulletCam::QueueHit(ARollOpp* Opp, const FHitResult& Hit, const FVector& Dir, int32 Caliber, float Damage)
 {
@@ -214,7 +248,7 @@ void AOverwatchBulletCam::Begin(const FOverwatchBulletShot& InShot, APawn* Retur
 
 	// world nearly frozen: the round moves on its own clock
 	SavedDilation = UGameplayStatics::GetGlobalTimeDilation(this);
-	UGameplayStatics::SetGlobalTimeDilation(this, 0.02f);
+	OwDilate(this, 0.02f);
 	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { PC->SetViewTargetWithBlend(this, 0.f); }
 	Phase = EPhase::Flight;
 	PhaseT = 0.f;
@@ -432,7 +466,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		if (U >= 0.45f) { Snap(TEXT("wound_b")); }
 		if (D >= Shot.WoundCm * 0.97f) { Snap(TEXT("exit_a")); }
 		if (D >= Shot.WoundCm + 12.f) { Snap(TEXT("exit_b")); }
-		if (U >= 1.f) { Phase = EPhase::Fall; PhaseT = 0.f; UGameplayStatics::SetGlobalTimeDilation(this, 0.25f); Slug->SetVisibility(false); Nose->SetVisibility(false); Shock->SetVisibility(false); Trail->SetVisibility(false); }
+		if (U >= 1.f) { Phase = EPhase::Fall; PhaseT = 0.f; OwDilate(this, 0.25f); Slug->SetVisibility(false); Nose->SetVisibility(false); Shock->SetVisibility(false); Trail->SetVisibility(false); }
 		return;
 	}
 	if (Phase == EPhase::Fall)
@@ -456,7 +490,7 @@ void AOverwatchBulletCam::Tick(float DeltaSeconds)
 		if (PhaseT > 0.8f) { Snap(TEXT("fall_a")); }
 		if (PhaseT > 1.5f) { Snap(TEXT("fall_b")); }
 		if (PhaseT > 2.4f) { Snap(TEXT("fall_c")); }
-		if (PhaseT > 1.2f) { UGameplayStatics::SetGlobalTimeDilation(this, 0.6f); }
+		if (PhaseT > 1.2f) { OwDilate(this, 0.6f); }
 		if ((PhaseT > 1.6f && Still > 0.4f) || PhaseT > 6.f) { Finish(); }
 	}
 }
@@ -465,8 +499,8 @@ void AOverwatchBulletCam::Finish()
 {
 	XrayOff();
 	ShowOthers(true);
-	UGameplayStatics::SetGlobalTimeDilation(this, SavedDilation > 0.f ? SavedDilation : 1.f);
-	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, 0.25f); }
+	OwDilate(this, SavedDilation > 0.f ? SavedDilation : 1.f);
+	if (APlayerController* PC = GetWorld()->GetFirstPlayerController()) { APawn* Back = Return.Get(); if (!Back) { Back = PC->GetPawn(); } PC->SetViewTargetWithBlend(Back, FMath::Clamp(CvBulletCamReturn.GetValueOnGameThread(), 0.f, 2.f), VTBlend_EaseInOut, 2.f); }
 	ApplyHit();   // if the beat never got there
 	if (GActive.Get() == this) { GActive.Reset(); }
 	Destroy();
@@ -478,8 +512,11 @@ void AOverwatchBulletCam::EndPlay(const EEndPlayReason::Type Reason)
 	{
 		XrayOff();
 		ShowOthers(true);
-		UGameplayStatics::SetGlobalTimeDilation(this, 1.f);
+		OwDilate(this, 1.f);
 		GActive.Reset();
 	}
 	Super::EndPlay(Reason);
 }
+
+// the editor bake (TheRangeBake.cpp) reaches the builder here
+UMaterialInterface* TheRangeBake_OwBulletCamGlass() { return Glass(); }

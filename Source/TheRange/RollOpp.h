@@ -40,6 +40,13 @@ public:
 	URollWoundBuffer* PeekWoundBuffer() const { return WoundBuf; }
 	void SetRunner() { bRunner = true; }
 
+	/** OVERWATCH: the body's number on the range, the same on every machine (each machine builds the bodies from the seed). */
+	int32 RangeId = -1;
+	static ARollOpp* FindRangeOpp(UWorld* World, int32 Id);
+	/** OVERWATCH: a crack or a report it heard. It jogs 4-8 m to new ground, off the line it came from, then faces the hide
+	 *  again. Seed picks the side and the distance, so every machine moves it the same way. */
+	void Spook(const FVector& From, int32 Seed);
+
 	/** M4: the block reacts. Called by the spawner each tick with the car and the current heat. */
 	void TickBehavior(float Dt, AActor* Car, float Heat, float CarSpeed);
 	enum class EState : uint8 { Posted, Alert, Running, Cover, Firing };
@@ -113,6 +120,13 @@ private:
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Phone;
 	void SetJog(bool bJog);
 	void FireAt(AActor* Car, float Heat);
+	// OVERWATCH spook: where it is going, until when, and the post it keeps near
+	void TickSpook(float Dt);
+	bool bSpooked = false;
+	float SpookUntil = 0.f;
+	FVector SpookTo = FVector::ZeroVector;
+	FVector SpookHome = FVector::ZeroVector;
+	bool bSpookHomeSet = false;
 	FRandomStream Rand;
 };
 

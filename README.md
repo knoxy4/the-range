@@ -28,7 +28,7 @@ It's a toy and a testbed, not a finished game. The interesting parts are the ext
 ## How a shot goes
 
 1. **Spotter lases** the mark (LMB). The rangefinder reads line-of-sight range and, with the better unit, the angle. The call goes straight onto the sniper's glass, for example `SPOTTER: plate, 1213 m, -9 deg`.
-2. **Sniper dials** elevation on the turret in 0.1 mil clicks and holds the wind in the reticle. The dope card on the Ballistics tab has the drop for each plate line, and the cosine factor for the downhill angle.
+2. **Sniper dials** elevation on the turret in 0.1 mil clicks and holds the wind in the reticle. The dope card on the Ballistics tab gives the drop by horizontal range (a lased line-of-sight range times the cosine of the angle); from this hide that lands within 0.04 mil of the full downhill solution. The dope line on the glass is by line-of-sight range, labelled `DOPE (LOS m:mil)`.
 3. **Breath, press.** Space holds the breath (sway drops to a quarter for four seconds). The shot kicks the sight picture up about 4.5 mils, and a sprung, damped recoil brings it back. So the sniper loses the target at the moment of impact.
 4. **The spotter watches the trace and the splash.** That's why the job exists: by the time the round lands, the sniper's picture is still settling, and the spotter's never moved. Call the miss, the sniper dials, and you go again.
 
@@ -127,7 +127,7 @@ A listen server with two seats. The **first player in gets the rifle, the second
 
 ```
 host.cmd             :: you host and take the rifle
-join.cmd <host ip>   :: you join and take the spotting scope
+join.cmd <host ip>   :: you join and take the spotting scope (the host's LAN address)
 solo.cmd             :: rifle seat alone, debug readout on
 solo.cmd 2           :: spotter seat alone
 ```
@@ -139,7 +139,7 @@ The host needs the game port (UDP 7777 by default) reachable by the other player
 These frames come from a fresh clone with **none of the optional packs** installed. The x-ray frames above add only the UE5 mannequin. This is the code-built look you get out of the box; with the [`FETCH_ASSETS.md`](FETCH_ASSETS.md) packs the valley is dressed with scanned rock, scrub and vehicles.
 
 ![Behind the 5-25x scope at 25x: the 1800 m plate under the crosshair, turrets and dope strip at the bottom](docs/img/shot-scope.jpg)
-<sub>Behind the glass at 25x. Elevation dialed to the dope strip's 1800 m value (E +23.2), the hi-vis plate under the crosshair, the turret tapes bottom right.</sub>
+<sub>Behind the glass at 25x. Elevation dialed to the dope strip's 1800 m line-of-sight value (E +23.2; the 1800 m plate itself is 1811 m line of sight and wants E +23.5), the hi-vis plate under the crosshair, the turret tapes bottom right.</sub>
 
 ![Loadout screen, Rifle Rig tab](docs/img/shot-loadout.jpg)
 <sub>The loadout screen: rifle slots with callouts, the spotter station, the part grid and live rifle stats.</sub>
@@ -164,13 +164,15 @@ You need Unreal Engine 5.8 and Visual Studio 2022 with the C++ game workload. Yo
 
 1. Clone the repo with Git LFS installed (`git lfs install` first).
 2. Right-click `TheRange.uproject` and choose *Generate Visual Studio project files*. Then build `TheRangeEditor` (Development Editor, Win64), or just open the `.uproject` and let it compile.
-3. Run `solo.cmd` (rifle seat) or `solo.cmd 2` (spotter seat). For two players, one machine runs `host.cmd` and the other runs `join.cmd <host ip>`. If your engine isn't in the default path, set `UE` to it first.
+3. Run `solo.cmd` (rifle seat) or `solo.cmd 2` (spotter seat). For two players, one machine runs `host.cmd` and the other runs `join.cmd <host ip>` with the host's LAN address. The scripts find UE 5.8 from the Epic launcher's registry entry, then the default path; set `UE` to your engine folder if neither works. They run the full-quality "look" preset; `set OW_PRESET=play` first for the lighter "play" preset (about 30 fps at 1440p on an RTX 3080 with "look"). `solo.cmd` turns on the `ow.Debug` readout, which a testbed wants and a player doesn't.
 
-Out of the box you get the valley, the plates and the ballistics. The human targets need the UE mannequin, and the full look needs the free packs listed in `FETCH_ASSETS.md`.
+**A packaged build.** The game builds several materials in code at first use, which only the editor can do. Before packaging, run `UnrealEditor-Cmd.exe TheRange.uproject -run=OverwatchBakeMaterials` once: it saves those materials to `Content/Overwatch/Baked`, and a game build loads them from there. `Config/DefaultGame.ini` cooks `/Game/Overwatch` and `/Game/KotH` whole; add any optional pack folders you use the same way.
+
+Out of the box you get the valley, the plates, the ballistics, human targets and weapon audio. With no UE mannequin in the project, the targets are a plain range dummy built from code (`ow.DummyBody`), and the shot, bolt, click and steel sounds are synthesized at startup (`roll.SynthSfx`). The mannequin, your own `.wav` clips and the free packs in `FETCH_ASSETS.md` replace them when present.
 
 **Optional packs.** Megascans scenery, MetaHuman bodies, the FPS Weapon Bundle scope and suppressor, vehicles, UI clicks and weapon sound clips are all free. Their licences keep them out of a public repo, so you add them to your own copy: [`FETCH_ASSETS.md`](FETCH_ASSETS.md) lists each one, where to get it and which folder it goes in. `.gitignore` already excludes those folders. The game detects what's present and falls back to code-built blockout for anything missing.
 
-**Known gaps:** target bodies don't replicate to the joining client yet, and there's no audio unless you supply clips.
+**Known gaps:** target bodies don't replicate to the joining client yet.
 
 ## Controls
 
@@ -201,10 +203,16 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 | `ow.Zero` | 100 | Zero range, m |
 | `ow.Sway` / `ow.Recoil` | 0.25 / 4.5 | Breathing sway and recoil jump, mils |
 | `ow.Mirage` / `ow.Haze` | 1 / 1 | Heat shimmer and aerial haze |
-| `ow.Hour` | 14 | Local solar time, 5-19 |
+| `ow.Hour` | 16.5 | Local solar time, 5-19. 16.5 is the hero hour: a low raking sun with the ground still hot enough to boil |
+| `ow.ExposureLock` / `ow.ExposureLevel` | 1 / 1.2 | Fixed exposure for the valley (0 = histogram auto-exposure) |
+| `ow.Erode` / `ow.ErodeTalus` / `ow.ErodeRain` | 1 / 55 / 0.5 | Weathers the side and far walls once at build: slump past the talus angle, rain-cut gullies, grit fans. The floor, lane, plates and compounds are untouched |
+| `ow.Walls` | 0 | Sets the sculpted rock-face meshes into the walls (off: they draw untextured until the cliff paint is fixed) |
+| `ow.BulletCamGate` | 1 | Bullet-cam only for vital or immediate kills, kills past `ow.BulletCamMinRange` (1000 m), or the last body standing, at most once per `ow.BulletCamCool` (20 s). 0 = every kill |
 | `ow.Debug` | 0 | Shows the last round's numbers on both screens (for validation) |
 | `ow.Trace` | 0 | Draws the flown path (development builds) |
 | `ow.AutoTest` | 0 | Fires the validation table at every plate, then at the nearest body |
+
+While a cam runs, either player presses **X** (gamepad: Menu) to skip it. The host ends it on both machines.
 
 ## Layout
 
@@ -218,3 +226,7 @@ Everything is a console variable under `ow.*` (plus `roll.*` for the kill-cam an
 ## Credits and licence
 
 Code and original content: Apache License 2.0 (`LICENSE`, `NOTICE`). Third-party content keeps its own licence and is not covered by Apache 2.0 (`CREDITS.md`): the Model 700 carbine mesh is by Stein Games (CC BY 4.0), the anatomy is Z-Anatomy / BodyParts3D (CC BY-SA 4.0, `Content/Overwatch/Anatomy`), and the fonts are Bebas Neue and IBM Plex (OFL 1.1). Packs you add from `FETCH_ASSETS.md` stay under their own terms and out of the repo.
+
+## Spotter wind call
+
+On the spotting scope, LEFT/RIGHT set a wind hold in mils (SHIFT for whole mils) and send it to the rifle's glass beside the lased range. When the round lands both seats see the call graded against the hold that round needed (wind plus spin drift). Playing alone as spotter, the server's shooter dials your call. The grading maths is plain C++ in `Source/TheRange/OverwatchWindCall.h`; test it with `g++ -std=c++17 -I Source/TheRange tools/wind_call_test/test.cpp -o wind_call_test && ./wind_call_test`.

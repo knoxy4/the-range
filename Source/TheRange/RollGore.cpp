@@ -1166,7 +1166,7 @@ namespace RollGore
 
 	UMaterialInterface* FlatParent()
 	{
-		static IConsoleVariable* Toon = IConsoleManager::Get().FindConsoleVariable(TEXT("ss.Toon"));
+		static IConsoleVariable* Toon = IConsoleManager::Get().FindConsoleVariable(TEXT("roll.Toon"));
 		if (CvWounds.GetValueOnGameThread() == 0 || (Toon && Toon->GetInt() == 0)) { return nullptr; }
 		return LoadObject<UMaterialInterface>(nullptr, TEXT("/Game/KotH/M_RollWoundFlat.M_RollWoundFlat"), nullptr, LOAD_NoWarn | LOAD_Quiet);
 	}

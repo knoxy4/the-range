@@ -13,8 +13,8 @@ and to anything derived from them:
 - Content/Overwatch/Rifle/M700: "Model 700 Carbine" by Stein Games,
   CC BY 4.0 (https://skfb.ly/pQsDJ). Modified (textures packed, scale and
   orientation changed).
-- Content/Overwatch/UI/Fonts: Bebas Neue (Copyright 2010 Dharma Type) and
-  IBM Plex Mono (Copyright 2017 IBM Corp.), SIL Open Font License 1.1. See the
-  OFL-*.txt files in that folder.
+- Content/Overwatch/UI/Fonts: Bebas Neue (Copyright 2010 Dharma Type),
+  IBM Plex Mono and IBM Plex Sans Condensed (Copyright 2017 IBM Corp.), SIL
+  Open Font License 1.1. See the OFL-*.txt files in that folder.
 
 Full attribution: CREDITS.md.

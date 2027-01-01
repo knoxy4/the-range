@@ -884,10 +884,9 @@ void SOverwatchLoadout::Construct(const FArguments& InArgs)
 					[TextPanel([this]()
 					{
 						const FStats& N = Shown();
-						return FString::Printf(TEXT("Spotting scope   %.0f-%.0fx, mil reticle\nRangefinder      %s\nWind meter       %s\nDOPE book        %s\n\nNothing here reaches the sniper's screen. The spotter carries the picture; the sniper carries the rifle."),
+						return FString::Printf(TEXT("Spotting scope   %.0f-%.0fx, mil reticle\nRangefinder      %s\nWind meter       %s\n\nNothing here reaches the sniper's screen. The spotter carries the picture; the sniper carries the rifle (and the dope book on its stock: Rifle Rig tab)."),
 							N.GlassLo, N.GlassHi, N.LrfLevel >= 2 ? TEXT("line-of-sight range and angle") : TEXT("line-of-sight range only"),
-							N.bWindMeter ? TEXT("speed and direction at the hide") : TEXT("none: read the flags, grass and mirage"),
-							N.DopeLevel >= 2 ? TEXT("filled for this rifle and load") : TEXT("blank"));
+							N.bWindMeter ? TEXT("speed and direction at the hide only: downrange is still a read") : TEXT("none: read the flags, grass and mirage"));
 					}, true)]
 					+ SHorizontalBox::Slot().FillWidth(0.46f)[ArtPlate(S, TEXT("overwatch_spotter_ref_card.png"))]
 				]
@@ -1071,15 +1070,32 @@ TSharedRef<SWidget> SOverwatchLoadout::RigPanel()
 				+ SOverlay::Slot()[Calls]
 			]
 		]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 40.f, 0.f, 0.f)[Txt(TEXT("SPOTTER STATION"), S->Head, S->Text)]
-		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 6.f)[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(S->Solid).BorderBackgroundColor(FSlateColor(S->Line))]]
-		+ SVerticalBox::Slot().AutoHeight()[StationRow(240.f, 170.f)];
+		+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 40.f, 0.f, 0.f)
+		[
+			// The dope book is the shooter's card, taped to the stock: it sits with the rifle, apart from the spotter's kit
+			// (controls audit CTL-4: as a spotter-station part, the spotter's pick did nothing in two-seat play).
+			SNew(SHorizontalBox)
+			+ SHorizontalBox::Slot().AutoWidth()
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Txt(TEXT("SPOTTER STATION"), S->Head, S->Text)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 6.f)[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(S->Solid).BorderBackgroundColor(FSlateColor(S->Line))]]
+				+ SVerticalBox::Slot().AutoHeight()[StationRow(240.f, 170.f)]
+			]
+			+ SHorizontalBox::Slot().AutoWidth().Padding(24.f, 0.f, 0.f, 0.f)
+			[
+				SNew(SVerticalBox)
+				+ SVerticalBox::Slot().AutoHeight()[Txt(TEXT("ON THE STOCK"), S->Head, S->Text)]
+				+ SVerticalBox::Slot().AutoHeight().Padding(0.f, 4.f, 0.f, 6.f)[SNew(SBox).HeightOverride(1.f)[SNew(SBorder).BorderImage(S->Solid).BorderBackgroundColor(FSlateColor(S->Line))]]
+				+ SVerticalBox::Slot().AutoHeight()[MakeSlotBox(this, S, ESlot::Dope, 240.f, 170.f, false, [this]() { SetSlot(ESlot::Dope, false); })]
+			]
+		];
 }
 
 TSharedRef<SWidget> SOverwatchLoadout::StationRow(float TileW, float TileH)
 {
 	TSharedRef<SHorizontalBox> Row = SNew(SHorizontalBox);
-	const ESlot Station[] = { ESlot::Glass, ESlot::Lrf, ESlot::WindMeter, ESlot::Dope };
+	const ESlot Station[] = { ESlot::Glass, ESlot::Lrf, ESlot::WindMeter };
 	for (const ESlot In : Station)
 	{
 		Row->AddSlot().AutoWidth().Padding(0.f, 0.f, 12.f, 0.f)[MakeSlotBox(this, S, In, TileW, TileH, false, [this, In]() { SetSlot(In, false); })];
@@ -1285,7 +1301,7 @@ TArray<ESlot> SOverwatchLoadout::SlotsForTab() const
 	switch (Tab)
 	{
 	case ETab::Rig: return { ESlot::Optic, ESlot::Muzzle, ESlot::Barrel, ESlot::Support, ESlot::Magazine, ESlot::Glass, ESlot::Lrf, ESlot::WindMeter, ESlot::Dope };
-	case ETab::Spotter: return { ESlot::Glass, ESlot::Lrf, ESlot::WindMeter, ESlot::Dope };
+	case ETab::Spotter: return { ESlot::Glass, ESlot::Lrf, ESlot::WindMeter };
 	default: return {};
 	}
 }
@@ -1443,7 +1459,7 @@ const FString& SOverwatchLoadout::Ballistics()
 		const bool bBand = R >= 1000;
 		T += FString::Printf(TEXT("%s%5d   %6.1f    %5.2f    %5.2f\n"), bBand ? TEXT("*") : TEXT(" "), R, E, Tof, D);
 	}
-	T += FString::Printf(TEXT("\n* the target band. Supersonic to %s.\nFlat line of sight. Uphill and downhill shots fly the cosine; the spotter does that sum.\nWind is not in this table: it is the spotter's read."),
+	T += FString::Printf(TEXT("\n* the target band. Supersonic to %s.\nRANGE is horizontal distance. Dial the row for the target's horizontal range: from this hide that is within 0.04 mil of the true downhill solution. A lased range is line of sight: times the cosine of the angle first.\nWind is not in this table: it is the spotter's read."),
 		N.SupersonicM > 0.f ? *FString::Printf(TEXT("%s m"), *Grouped(FMath::RoundToInt(N.SupersonicM / 10.f) * 10)) : TEXT("nowhere: subsonic load"));
 	BallisticsText = T;
 	return BallisticsText;
@@ -1453,11 +1469,11 @@ FString SOverwatchLoadout::IntelText() const
 {
 	return TEXT("RIDGE HIDE, MOUNTAIN VALLEY\n\n")
 		TEXT("Two in the hide. The sniper has the rifle and the scope's narrow world. The spotter has the glass, the rangefinder and the whole picture. Talk it through.\n\n")
-		TEXT("Targets work the compound, the vehicle and the footpaths 1000 to 1800 m out. Nothing closer counts.\n\n")
-		TEXT("Hostiles carry rifles. Non-combatants do not. Tell them apart through the glass, by what they carry and how they move. A hit on a non-combatant ends the mission.\n\n")
-		TEXT("Wind is read off the ground: flags, grass and scrub, blown dust, mirage in the spotting scope. It changes along the shot.\n\n")
-		TEXT("A miss gives you away. A target that hears a crack goes to ground and moves. Make the first one count.\n\n\n")
-		TEXT("CREDITS  Rifle model: \"Model 700 Carbine\" by Stein Games (skfb.ly/pQsDJ), CC BY 4.0. Fonts: Bebas Neue, IBM Plex (OFL). Full list: Content/Overwatch/CREDITS.txt.");
+		TEXT("Steel from the near bay out to 1800 m, and bodies working the compound, the vehicle and the footpaths 1000 to 1800 m out. Every hit scores; the far ones score more.\n\n")
+		TEXT("Wind is read off the ground: flags, grass and scrub, blown dust, mirage in the spotting scope. It is not the same near, mid and far: hold for the stretch that matters most.\n\n")
+		TEXT("A miss gives you away. A body that hears a crack close by drops to the ground for a while, and a loud rifle carries further than a suppressed one. Make the first one count.\n\n")
+		TEXT("Playing alone as spotter, the rifle is on a timer: lase a body and the shooter takes it on your call.\n\n\n")
+		TEXT("CREDITS  Rifle model: \"Model 700 Carbine\" by Stein Games (skfb.ly/pQsDJ), CC BY 4.0. Fonts: Bebas Neue, IBM Plex Mono, IBM Plex Sans Condensed (OFL 1.1). Full list: CREDITS.md and NOTICE in the game's repository.");
 }
 
 // ---- the Wound Lab ----------------------------------------------------------------------------------------------------------

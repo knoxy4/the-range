@@ -17,6 +17,7 @@ public class TheRangeEditor : ModuleRules
 			"MeshDescription",          // OverwatchAnatomyCommandlet builds static meshes from the anatomy parts
 			"StaticMeshDescription",
 			"PhysicsCore",
+			"TheRange",                 // OverwatchBakeMaterialsCommandlet saves the runtime module's code-built materials
 		});
 	}
 }

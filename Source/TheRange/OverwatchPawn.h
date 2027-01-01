@@ -41,6 +41,15 @@ struct FOverwatchShotReport
 	UPROPERTY() float WoundCm = 30.f;
 	UPROPERTY() bool bExited = true;
 	UPROPERTY() TArray<int32> HitPieces;
+	UPROPERTY() FString LogPage;        // the logbook's after-action page as of this round (OverwatchShotLog), so a client can read it
+	// a body hit, for the client's own copy of that body (bodies build locally on every machine, by RangeId)
+	UPROPERTY() int32 OppId = -1;
+	UPROPERTY() FName OppBone;
+	UPROPERTY() int32 OppCaliber = 3;
+	UPROPERTY() float OppDamage = -1.f;
+	// bodies that heard the shot and move (RangeIds), and the seed that moves them the same way on every machine
+	UPROPERTY() TArray<int32> Spooked;
+	UPROPERTY() int32 SpookSeed = 0;
 };
 
 /**
@@ -72,6 +81,9 @@ public:
 	virtual FString DeviceText() const { return FString(); }
 	/** Second line, the spotter's call under ow.Debug. */
 	FString LastCallText() const;
+	/** Either seat skips the running cam (X / gamepad Menu); the host ends it on every machine, so the two worlds stay in step. */
+	UFUNCTION(Server, Reliable) void ServerSkipCam();
+	UFUNCTION(NetMulticast, Reliable) void MulticastSkipCam();
 	/** ow.LookDevCam is set: the camera sits off the eye (behind and over the rifle) for showcase frames. */
 	static bool LookDevCamOn();
 
@@ -90,6 +102,7 @@ protected:
 	void TickRepaintOpps();
 	TSet<TWeakObjectPtr<AActor>> Repainted;
 	float NextRepaint = 0.f;
+	float NextPrewarm = 0.f;   // anatomy prewarm for the body under the glass (perf audit PERF-2: 173 ms hitch at the cam's start)
 	/** Loadout: the breathing sway's scale for this seat (the rifle's support, optic and barrel). */
 	virtual float SwayScale() const { return 1.f; }
 
@@ -100,6 +113,8 @@ protected:
 	FRotator LookRotation() const { return FRotator(Pitch, Yaw, 0.f); }
 
 	UFUNCTION(Server, Unreliable) void ServerLook(float InYaw, float InPitch, bool bInGlass, float InMag);
+	/** C: start, abort or clear the course of fire (OverwatchCourseGlue.cpp). Either seat. */
+	UFUNCTION(Server, Reliable) void ServerCourse();
 
 	UPROPERTY() TObjectPtr<USceneComponent> Seat;
 	UPROPERTY() TObjectPtr<UCameraComponent> Camera;
@@ -118,6 +133,7 @@ protected:
 	float SwayT = 0.f;
 	FVector2D Sway = FVector2D::ZeroVector; // mils
 	float BreathHold = 0.f;
+	float BreathRecover = 0.f;   // after a held breath: the sway comes back bigger and the next hold waits
 	float FocusCm = 0.f;                   // where the glass is focused (lags the centre of the view)
 	/** Scope optics on the local camera: rim fringe, vignette, focus depth of field (ow.ScopeCA, ow.ScopeFstop). */
 	void TickOptics(float Dt);
@@ -151,14 +167,26 @@ public:
 	uint8 MarkerKind = 0;
 	TArray<FString> Feed;        // kill-feed lines, newest last
 	TArray<float> FeedBorn;
+	/** Solo spotter (core-loop audit LOOP-1): with no player on the rifle, the server's own shooter takes the mark the spotter
+	 *  lased. It solves the range and angle and nothing else: the spotter reads the wind and lases the hold off the mark. */
+	static void AiRifleTake(UWorld* World, const FVector& Mark);
 	float ElevationMils() const { return ElevMils; }
 	float WindageMils() const { return WindMils; }
 	bool Chambered() const { return bChambered; }
 	int32 Rounds() const { return RoundsInMag; }
+	/** The dope card taped to the stock, one row per range: elevation for this hide's angle and time of flight. Empty = blank book. */
+	struct FDopeRow { int32 RangeM = 0; float Mils = 0.f; float TofS = 0.f; };
+	const TArray<FDopeRow>& DopeRows() const { return Dope; }
+	float ZeroRangeM() const;
+	float HideHeightM() const { return GetActorLocation().Z * 0.01f; }
+	/** The last round as it landed, for the post-shot card on both seats (every machine plays the landing). */
+	struct FShotCard { float LandedAt = -1.f; float RangeM = 0.f; float TofS = 0.f; float ImpactMs = 0.f; FString Label; int32 Score = 0; uint8 Kind = 0; };
+	FShotCard LastCard;
 
 protected:
 	virtual void SetupSeat() override;
 	virtual void TickSeat(float Dt, APlayerController* PC) override;
+	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = Kit.ScopeLo; OutMax = Kit.ScopeHi; }
 	virtual float SwayScale() const override { return Kit.SwayMul; }
 
@@ -171,6 +199,9 @@ private:
 	UFUNCTION(Server, Reliable) void ServerLoadout(const FString& Record);
 	void ApplyKit(const OverwatchLoadout::FStats& In);
 	OverwatchLoadout::FStats Kit;
+	/** The build the server flies, out to the partner's machine so their copy of this rifle looks and sounds like it (CTL-5). */
+	UPROPERTY(ReplicatedUsing = OnRep_KitRecord) FString KitRecord;
+	UFUNCTION() void OnRep_KitRecord();
 	/** The rifle's look: the loadout screen's M700 and the parts picked there (Knox), rebuilt when the build changes. */
 	bool BuildRifleLook();
 	OverwatchLoadout::FLoadout LookLoadout;
@@ -184,6 +215,7 @@ private:
 	FVector MuzzleLocal = FVector(103.f, 6.f, -8.f);   // rig space: where the blast and the kill-cam's muzzle are
 	uint32 KitRev = 0;
 	UFUNCTION(NetMulticast, Reliable) void MulticastShot(const FOverwatchShotReport& Report);
+	UFUNCTION(Server, Reliable) void ServerDope(float Elev, float Wind, float Lased);   // the dial and lase behind the next ServerFire, for the logbook
 	void PlayShot(const FOverwatchShotReport& Report);
 	void OnRoundLanded(FOverwatchShotReport Report);
 
@@ -199,7 +231,7 @@ private:
 	float RigBack = 0.f, RigUp = 0.f, RigPitch = 0.f, RigBackV = 0.f, RigUpV = 0.f, RigPitchV = 0.f;
 	UPROPERTY() TObjectPtr<USceneComponent> Rig;     // the rifle hangs here, under the head, so it can kick on its own
 	UPROPERTY() TObjectPtr<URollSfx> Sfx;
-	FString DopeCard;                       // elevation per range for this hide, shown under the dials
+	TArray<FDopeRow> Dope;                  // the card's rows (DopeRows); drawn by the HUD as a laminated card
 	float LasedM = 0.f, LasedAngle = 0.f, LaseShownUntil = 0.f;   // the scope's rangefinder: last reading
 public:
 	float TurretShownUntil = 0.f;           // the HUD shows the turret caps large for a moment after a click
@@ -207,11 +239,16 @@ private:
 	bool bPrevFire = false;
 	int32 AutoTestNext = 0;                 // ow.AutoTest: next plate to solve and shoot (server only)
 	float AutoTestAt = 0.f;
+	bool bAiRifle = false;                  // the solo spotter's shooter (server only, no controller)
+	float AiShotAt = 0.f;
+	FVector AiMark = FVector::ZeroVector;
+	int32 AiShots = 0;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Barrel;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> BoltHandle;
 	UPROPERTY() TObjectPtr<UStaticMeshComponent> Flash;
 	float FlashUntil = 0.f;
 	TArray<FTimerHandle> Landings;
+	FTimerHandle WindGradeTimer;            // server: posts the wind call's grade once the round is down and the cams are done
 };
 
 /**
@@ -233,7 +270,15 @@ protected:
 	virtual void MagRange(float& OutMin, float& OutMax) const override { OutMin = OverwatchLoadout::CurrentStats().GlassLo; OutMax = OverwatchLoadout::CurrentStats().GlassHi; }
 
 private:
-	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call);
+	UFUNCTION(Server, Reliable) void ServerCall(const FString& Call, FVector_NetQuantize Mark);
+	/** The wind call (OverwatchWindCall.h): LEFT/RIGHT set a hold in mils, right positive, and it goes to the rifle's glass. */
+	UFUNCTION(Server, Reliable) void ServerWindCall(float Mils);
+	void PostCall();
+	FString RangeCall;                      // server: the last lase, so a wind call can ride on the same line
+public:
+	float WindCallMils = 0.f;               // owner and server
+	bool bWindCalled = false;
+private:
 	float LasedM = 0.f, LasedAngleDeg = 0.f, LaseShownUntil = 0.f;
 	bool bPrevLase = false;
 };

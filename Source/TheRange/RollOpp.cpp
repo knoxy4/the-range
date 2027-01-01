@@ -17,6 +17,7 @@
 #include "TheRange.h"
 #include "EngineUtils.h"
 
+#include "OverwatchDummy.h"
 #include "RollGore.h"
 #include "UObject/ConstructorHelpers.h"
 #include "Components/SceneComponent.h"
@@ -109,11 +110,17 @@ void ARollOpp::Build(int32 Seed, UStaticMesh* Cube, UMaterialInterface* Material
 
 	// Base body: two mannequins, then stretched so nobody is the same height or build.
 	const bool bQuinn = Rand.FRand() < 0.35f;
-	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, bQuinn ? QuinnPath : MannyPath);
-	UPhysicsAsset* Phys = LoadObject<UPhysicsAsset>(nullptr, PhysPath);
+	USkeletalMesh* Body = LoadObject<USkeletalMesh>(nullptr, bQuinn ? QuinnPath : MannyPath, nullptr, LOAD_NoWarn | LOAD_Quiet);
+	UPhysicsAsset* Phys = Body ? LoadObject<UPhysicsAsset>(nullptr, PhysPath, nullptr, LOAD_NoWarn | LOAD_Quiet) : nullptr;
 	if (!Body)
 	{
-		UE_LOG(LogTheRange, Error, TEXT("ROLL opp: no mannequin at %s"), MannyPath);
+		// No mannequin in this copy (it isn't shipped: FETCH_ASSETS.md). The code-built range dummy stands in, same bone names.
+		Body = OverwatchDummy::Body();
+		Phys = OverwatchDummy::Physics();
+	}
+	if (!Body)
+	{
+		UE_LOG(LogTheRange, Error, TEXT("ROLL opp: no mannequin at %s and no range dummy"), MannyPath);
 		return;
 	}
 	Mesh->SetSkeletalMesh(Body);
@@ -707,11 +714,61 @@ void ARollOpp::Die(const FVector& Dir, const FName& Bone, float Impulse)
 	MotorStrength = 0.f;
 }
 
+ARollOpp* ARollOpp::FindRangeOpp(UWorld* World, int32 Id)
+{
+	if (!World || Id < 0) { return nullptr; }
+	for (TActorIterator<ARollOpp> It(World); It; ++It) { if (It->RangeId == Id) { return *It; } }
+	return nullptr;
+}
+
+void ARollOpp::Spook(const FVector& From, int32 Seed)
+{
+	if (bDead || !GetWorld()) { return; }
+	const FVector Me = GetActorLocation();
+	if (!bSpookHomeSet) { SpookHome = Me; bSpookHomeSet = true; }
+	FRandomStream S(Seed);
+	// Off the line the sound came along, a little away from it; back toward the post once it has wandered 10 m.
+	const FVector Away = (Me - From).GetSafeNormal2D();
+	const FVector Side = FVector::CrossProduct(FVector::UpVector, Away).GetSafeNormal2D() * (S.FRand() < 0.5f ? -1.f : 1.f);
+	FVector Dir = (Side + Away * 0.4f).GetSafeNormal2D();
+	const float Dist = S.FRandRange(400.f, 800.f);
+	if (FVector::Dist2D(Me + Dir * Dist, SpookHome) > 1000.f) { Dir = (SpookHome - Me).GetSafeNormal2D(); }
+	if (Dir.IsNearlyZero()) { return; }
+	SpookTo = Me + Dir * Dist;
+	SpookUntil = GetWorld()->GetTimeSeconds() + 6.f;
+	bSpooked = true;
+	SetJog(true);
+}
+
+void ARollOpp::TickSpook(float Dt)
+{
+	if (!bSpooked || bDead) { return; }
+	const FVector Me = GetActorLocation();
+	const FVector To = SpookTo - Me;
+	const float D = To.Size2D();
+	auto Stop = [this, &Me]()
+	{
+		bSpooked = false;
+		SetJog(false);
+		SetActorRotation(FRotator(0.f, (FVector::ZeroVector - Me).Rotation().Yaw, 0.f));   // the hide is at the origin
+	};
+	if (D < 40.f || GetWorld()->GetTimeSeconds() > SpookUntil) { Stop(); return; }
+	const FVector Step = To.GetSafeNormal2D() * FMath::Min(D, 380.f * Dt);
+	FVector Next = Me + Step;
+	FCollisionQueryParams Params(SCENE_QUERY_STAT(RollOppSpook), false, this);
+	FHitResult Floor;
+	if (GetWorld()->LineTraceSingleByChannel(Floor, Next + FVector(0.f, 0.f, 120.f), Next - FVector(0.f, 0.f, 120.f), ECC_Visibility, Params)) { Next.Z = Floor.ImpactPoint.Z + 2.f; }
+	FHitResult Wall;
+	if (GetWorld()->LineTraceSingleByChannel(Wall, Me + FVector(0.f, 0.f, 60.f), Next + FVector(0.f, 0.f, 60.f) + Step.GetSafeNormal() * 30.f, ECC_Visibility, Params)) { Stop(); return; }
+	SetActorLocationAndRotation(Next, FRotator(0.f, Step.Rotation().Yaw, 0.f));
+}
+
 void ARollOpp::Tick(float Dt)
 {
 	Super::Tick(Dt);
 	const float Now = GetWorld()->GetTimeSeconds();
 	TickReact(Dt);
+	TickSpook(Dt);
 	if (bDead)
 	{
 		if (MotorStrength < 1.f)

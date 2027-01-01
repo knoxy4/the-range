@@ -1,0 +1,28 @@
+name: Ballistics tests
+
+on:
+  push:
+    paths: ['Source/TheRange/OverwatchBallistics.*', 'site/solver.js', 'tests/ballistics/**', '.github/workflows/ballistics-tests.yml']
+  pull_request:
+    paths: ['Source/TheRange/OverwatchBallistics.*', 'site/solver.js', 'tests/ballistics/**', '.github/workflows/ballistics-tests.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            Source/TheRange
+            site
+            tests/ballistics
+      - name: Build (g++, no Unreal)
+        run: make -C tests/ballistics build
+      - name: Solver against reference data and its own properties
+        run: make -C tests/ballistics test
+      - name: Site JavaScript port against the C++ solver
+        run: make -C tests/ballistics js

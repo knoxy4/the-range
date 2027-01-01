@@ -711,7 +711,7 @@ void ARollKillCam::SetPhase(EPhase P)
 	case EPhase::Return: Dilation = 1.f; break;
 	case EPhase::Idle:   Dilation = 1.f; break;
 	}
-	UGameplayStatics::SetGlobalTimeDilation(GetWorld(), FMath::Clamp(Dilation, 0.002f, 1.f));
+	if (GetWorld()->GetNetMode() != NM_Client) { UGameplayStatics::SetGlobalTimeDilation(GetWorld(), FMath::Clamp(Dilation, 0.002f, 1.f)); }   // server owns dilation
 }
 
 void ARollKillCam::PlaceCamera(const FVector& WantEye, const FVector& LookAt, float Fov)
@@ -1488,7 +1488,7 @@ void ARollKillCam::Tick(float DeltaSeconds)
 	{
 		const float T = FMath::Clamp(PhaseT / (1.5f * Slow()), 0.f, 1.f);
 		Dilation = FMath::Lerp(DilWound(), 1.f, T * T * T);
-		UGameplayStatics::SetGlobalTimeDilation(GetWorld(), FMath::Clamp(Dilation, 0.002f, 1.f));
+		if (GetWorld()->GetNetMode() != NM_Client) { UGameplayStatics::SetGlobalTimeDilation(GetWorld(), FMath::Clamp(Dilation, 0.002f, 1.f)); }   // server owns dilation
 		FVector Focus = FVector::ZeroVector;
 		for (const FRound& R : Rounds) { Focus += EntryOf(R); }
 		Focus /= float(Rounds.Num());
