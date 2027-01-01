@@ -6,6 +6,7 @@
 #include "Kismet/GameplayStatics.h"
 #include "Misc/FileHelper.h"
 #include "Misc/Paths.h"
+#include "RollSynth.h"
 #include "Sound/SoundWaveProcedural.h"
 #include "TheRange.h"
 #include "TimerManager.h"
@@ -13,6 +14,17 @@
 namespace
 {
 	TAutoConsoleVariable<float> CvVolume(TEXT("roll.Volume"), 1.f, TEXT("Master level for the sample player."));
+	TAutoConsoleVariable<int32> CvSynth(TEXT("roll.SynthSfx"), 1, TEXT("1 = every sound name with no .wav in Content/Roll/Sfx gets the built-in synthesized voices (shot, click, steel ring). Your own clips always win. Read at BeginPlay."));
+
+	FRollClip MakeClip(const TCHAR* Name, const std::vector<float>& Samples)
+	{
+		FRollClip Clip;
+		Clip.Name = Name;
+		Clip.SampleRate = RollSynth::Rate;
+		const std::vector<uint8_t> Pcm = RollSynth::ToPcm16(Samples);
+		Clip.Pcm.Append(Pcm.data(), int32(Pcm.size()));
+		return Clip;
+	}
 }
 
 URollSfx::URollSfx()
@@ -76,7 +88,17 @@ void URollSfx::BeginPlay()
 		if (LoadWav(FPaths::Combine(Dir, File), Clip)) { Clips.Add(MoveTemp(Clip)); }
 		else { UE_LOG(LogTheRange, Warning, TEXT("ROLL sfx: could not read %s (want 16-bit PCM)"), *File); }
 	}
-	UE_LOG(LogTheRange, Display, TEXT("ROLL sfx: %d clips from %s"), Clips.Num(), *Dir);
+	const int32 FromDisk = Clips.Num();
+	// Nothing on disk for a name the game plays: synthesize it (a few takes each, so repeats don't sound looped).
+	if (CvSynth.GetValueOnGameThread() != 0)
+	{
+		auto Has = [this](const TCHAR* Prefix) { return Clips.ContainsByPredicate([Prefix](const FRollClip& C) { return C.Name.StartsWith(Prefix); }); };
+		if (!Has(TEXT("ak"))) { for (uint32 I = 1; I <= 3; ++I) { Clips.Add(MakeClip(*FString::Printf(TEXT("ak_synth%u"), I), RollSynth::Shot(I))); } }
+		if (!Has(TEXT("shot_"))) { for (uint32 I = 1; I <= 2; ++I) { Clips.Add(MakeClip(*FString::Printf(TEXT("shot_synth%u"), I), RollSynth::Shot(100 + I, 1.0))); } }
+		if (!Has(TEXT("click"))) { for (uint32 I = 1; I <= 4; ++I) { Clips.Add(MakeClip(*FString::Printf(TEXT("click_synth%u"), I), RollSynth::Click(200 + I))); } }
+		if (!Has(TEXT("ring"))) { for (uint32 I = 1; I <= 2; ++I) { Clips.Add(MakeClip(*FString::Printf(TEXT("ring_synth%u"), I), RollSynth::Ring(300 + I))); } }
+	}
+	UE_LOG(LogTheRange, Display, TEXT("ROLL sfx: %d clips from %s, %d synthesized"), FromDisk, *Dir, Clips.Num() - FromDisk);
 }
 
 float URollSfx::Play(const TCHAR* Prefix, float Volume, float PitchJitter, const TCHAR* Exclude, float Pitch, float Delay)

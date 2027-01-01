@@ -18,6 +18,7 @@ struct FRollClip
 /**
  * Sample player with no sound assets: reads Content/Roll/Sfx/*.wav at BeginPlay (16-bit PCM, mono or stereo) and plays
  * them through throwaway procedural sound waves. Play("shot") picks a random clip whose name starts with "shot".
+ * Names the game plays with no clip on disk ("ak", "shot_", "click", "ring") get synthesized voices (RollSynth.h).
  */
 UCLASS()
 class THERANGE_API URollSfx : public UActorComponent

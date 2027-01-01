@@ -168,11 +168,11 @@ You need Unreal Engine 5.8 and Visual Studio 2022 with the C++ game workload. Yo
 
 **A packaged build.** The game builds several materials in code at first use, which only the editor can do. Before packaging, run `UnrealEditor-Cmd.exe TheRange.uproject -run=OverwatchBakeMaterials` once: it saves those materials to `Content/Overwatch/Baked`, and a game build loads them from there. `Config/DefaultGame.ini` cooks `/Game/Overwatch` and `/Game/KotH` whole; add any optional pack folders you use the same way.
 
-Out of the box you get the valley, the plates and the ballistics. The human targets need the UE mannequin, and the full look needs the free packs listed in `FETCH_ASSETS.md`.
+Out of the box you get the valley, the plates, the ballistics, human targets and weapon audio. With no UE mannequin in the project, the targets are a plain range dummy built from code (`ow.DummyBody`), and the shot, bolt, click and steel sounds are synthesized at startup (`roll.SynthSfx`). The mannequin, your own `.wav` clips and the free packs in `FETCH_ASSETS.md` replace them when present.
 
 **Optional packs.** Megascans scenery, MetaHuman bodies, the FPS Weapon Bundle scope and suppressor, vehicles, UI clicks and weapon sound clips are all free. Their licences keep them out of a public repo, so you add them to your own copy: [`FETCH_ASSETS.md`](FETCH_ASSETS.md) lists each one, where to get it and which folder it goes in. `.gitignore` already excludes those folders. The game detects what's present and falls back to code-built blockout for anything missing.
 
-**Known gaps:** target bodies don't replicate to the joining client yet, and there's no audio unless you supply clips.
+**Known gaps:** target bodies don't replicate to the joining client yet.
 
 ## Controls
 
